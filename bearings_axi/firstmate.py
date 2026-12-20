@@ -129,7 +129,7 @@ def resolve_home(
 ) -> HomeConfig:
     """Resolve FM_HOME and FM_ROOT_OVERRIDE from CLI flags and environment."""
     environ = os.environ if env is None else env
-    raw_home = home_opt or environ.get(FM_HOME_ENV) or environ.get(FM_ROOT_OVERRIDE_ENV)
+    raw_home = home_opt or environ.get(FM_HOME_ENV)
     home_help = (
         "export FM_HOME=/path/to/firstmate",
         "bearings-axi board --home /path/to/firstmate",
@@ -661,23 +661,25 @@ def should_release_on_answer(
     config: HomeConfig,
     task_id: str,
     detail: TaskDetail | None = None,
-) -> bool:
-    """Return True when answering a held task should release it so live work resumes.
+) -> bool | None:
+    """Return True to release, False to close, or None when live state is unknown.
 
     A task with an active worker (`state/<id>.meta`) or backlog state `in_flight`
     is a live work item and must be released rather than closed. Decision-only
-    tasks without live work close on answer.
+    tasks without live work close on answer. Missing live detail with no worker
+    record, or an unreadable worker record, leaves the live state unknown.
     """
-    if detail is not None and detail.state.strip().lower() == "in_flight":
+    detail_state = detail.state.strip().lower() if detail is not None else ""
+    if detail_state == "in_flight":
         return True
     if _TASK_ID_RE.match(task_id):
         meta_path = config.fm_home / "state" / f"{task_id}.meta"
         try:
             if meta_path.is_file():
                 return True
-        except OSError:
-            return False
-    return False
+        except (OSError, ValueError):
+            return None
+    return False if detail_state else None
 
 
 def submit_answer(

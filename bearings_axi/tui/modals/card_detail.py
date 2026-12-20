@@ -153,6 +153,7 @@ class CardDetailModal(ModalScreen[bool]):
         self._tracker = tracker
         self._detail: TaskDetail | None = None
         self._can_decide = False
+        self._answer_available = False
         self._release_on_answer = False
         self._reconcile_bound = False
         self._changed = False
@@ -373,14 +374,15 @@ class CardDetailModal(ModalScreen[bool]):
         notice: str,
         notice_is_error: bool,
         can_decide: bool,
-        release_on_answer: bool,
+        release_on_answer: bool | None,
         reconcile_bound: bool,
     ) -> None:
         if not self._is_screen_attached():
             return
         self._detail = detail
         self._can_decide = can_decide
-        self._release_on_answer = release_on_answer
+        self._answer_available = can_decide and release_on_answer is not None
+        self._release_on_answer = release_on_answer is True
         self._reconcile_bound = reconcile_bound
 
         notice_widget = self.query_one("#card-notice", Static)
@@ -405,19 +407,26 @@ class CardDetailModal(ModalScreen[bool]):
 
         if self._is_decision_card():
             answer_btn = self.query_one("#btn-answer", Button)
-            answer_btn.label = _plain_label(
-                "Answer & Resume Work [a]" if release_on_answer else "Answer & Close [a]"
-            )
-            for bid in ("#btn-answer", "#btn-defer"):
-                btn = self.query_one(bid, Button)
-                btn.display = can_decide
-                btn.disabled = not can_decide
+            if release_on_answer is None:
+                answer_btn.label = _plain_label("Answer unavailable [a]")
+            else:
+                answer_btn.label = _plain_label(
+                    "Answer & Resume Work [a]" if release_on_answer else "Answer & Close [a]"
+                )
+            answer_btn.display = can_decide
+            answer_btn.disabled = not self._answer_available
+            defer_btn = self.query_one("#btn-defer", Button)
+            defer_btn.display = can_decide
+            defer_btn.disabled = not can_decide
             rec_btn = self.query_one("#btn-reconcile", Button)
             rec_btn.display = can_decide
             rec_btn.disabled = not (can_decide and reconcile_bound)
 
             hint = self.query_one("#reconcile-hint", Static)
-            if can_decide and not reconcile_bound:
+            if can_decide and release_on_answer is None:
+                hint.update("Live state unavailable - press r to retry")
+                hint.add_class("visible")
+            elif can_decide and not reconcile_bound:
                 hint.update(
                     f"Reconcile disabled: bind once with "
                     f"`fm-captain-hold.sh bind {RECONCILE_SOURCE_ID} --any-origin`."
@@ -434,6 +443,8 @@ class CardDetailModal(ModalScreen[bool]):
 
     def _open_decision_modal(self, mode: str) -> None:
         if not self._can_decide:
+            return
+        if mode in ("answer", "release") and not self._answer_available:
             return
         if mode == "reconcile" and not self._reconcile_bound:
             return

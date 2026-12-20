@@ -439,6 +439,8 @@ class BearingsApp(App[int]):
 
     def on_key(self, event) -> None:
         if event.key == "escape":
+            if isinstance(self.screen, ModalScreen):
+                return
             inp = self.query_one("#filter-input", Input)
             if inp.has_focus or inp.has_class("visible"):
                 self._query_filter = ""

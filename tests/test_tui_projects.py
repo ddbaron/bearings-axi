@@ -72,6 +72,15 @@ def test_tui_filter_submit_blurs_input_and_keeps_query(stub_home: StubHome) -> N
             await pilot.pause(0.1)
             assert isinstance(app.screen, CardDetailModal)
 
+            await pilot.press("escape")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+            assert inp.has_class("visible")
+            assert inp.value == "bearings-axi-v1"
+            assert app._query_filter == "bearings-axi-v1"
+            underway = app.query_one("#col-underway", KanbanColumn)
+            assert [card.card.id for card in underway.cards] == ["bearings-axi-v1"]
+
     asyncio.run(_run())
 
 

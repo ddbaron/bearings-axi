@@ -309,6 +309,18 @@ def test_fetch_task_detail_parses_real_tasks_axi_show_envelope(stub_home: StubHo
     assert "Captain hold set:" in detail.body
 
 
+def test_fm_root_override_does_not_supply_home(stub_home: StubHome) -> None:
+    with pytest.raises(CliError) as exc_home:
+        resolve_home(None, env={"FM_ROOT_OVERRIDE": str(stub_home.root)})
+    assert exc_home.value.exit_code == ExitCode.FAILURE
+    assert "Firstmate home is not configured" in exc_home.value.message
+
+    config = resolve_home(str(stub_home.root), env={"FM_ROOT_OVERRIDE": str(stub_home.root)})
+    assert config.fm_home == stub_home.root.resolve()
+    assert config.fm_root == stub_home.root.resolve()
+    assert config.bin_dir == stub_home.root.resolve() / "bin"
+
+
 def test_fetch_task_detail_fallback_unquotes_scalars_and_list_blocks(
     stub_home: StubHome,
 ) -> None:
@@ -372,7 +384,9 @@ def test_fetch_task_metadata_batched_list_and_sentinel_normalization(stub_home: 
     assert fetch_task_metadata(config) == {}
 
 
-def test_should_release_on_answer_rules(stub_home: StubHome) -> None:
+def test_should_release_on_answer_rules(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
     config = resolve_home(str(stub_home.root))
 
     def _make_detail(task_id: str, state: str) -> TaskDetail:
@@ -410,3 +424,17 @@ def test_should_release_on_answer_rules(stub_home: StubHome) -> None:
     meta_file.write_text("worker=active\n", encoding="utf-8")
     assert should_release_on_answer(config, "bearings-axi-v1", open_detail) is True
     assert should_release_on_answer(config, "bearings-axi-v1", None) is True
+
+    # Missing live detail and no meta record leaves live state unknown
+    assert should_release_on_answer(config, "unknown-task", None) is None
+
+    original_is_file = Path.is_file
+
+    def _deny_meta_probe(self: Path) -> bool:
+        if self == meta_file:
+            raise PermissionError("permission denied")
+        return original_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _deny_meta_probe)
+    assert should_release_on_answer(config, "bearings-axi-v1", open_detail) is None
+    assert should_release_on_answer(config, "bearings-axi-v1", None) is None

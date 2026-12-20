@@ -327,6 +327,50 @@ def test_tui_card_detail_decision_buttons_hidden_until_hold_confirmed(
     asyncio.run(_run())
 
 
+def test_tui_unavailable_live_state_blocks_answer_but_allows_defer(
+    stub_home: StubHome,
+) -> None:
+    stub_home.configure(
+        tasks_rc=1,
+        tasks_stderr="timed out waiting for backlog",
+        open_hold_ids=["call-design-1"],
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+            answer = app.screen.query_one("#btn-answer", Button)
+            for _ in range(60):
+                if answer.display:
+                    break
+                await pilot.pause(0.02)
+            assert answer.display is True
+            assert answer.disabled is True
+            assert str(answer.label) == "Answer unavailable [a]"
+            defer = app.screen.query_one("#btn-defer", Button)
+            assert defer.display is True
+            assert defer.disabled is False
+            hint = app.screen.query_one("#reconcile-hint", Static)
+            assert hint.has_class("visible")
+            assert str(hint.render()) == "Live state unavailable - press r to retry"
+            assert app.screen.query_one("#card-notice", Static).has_class("error")
+
+            await pilot.press("a")
+            await pilot.pause(0.05)
+            assert isinstance(app.screen, CardDetailModal)
+            await pilot.press("d")
+            await pilot.pause(0.05)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen._mode == "defer"
+
+    asyncio.run(_run())
+
+
 def test_tui_card_detail_real_show_output_full_title_and_vim_motions(stub_home: StubHome) -> None:
     snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
     snap["decisions_open"] = [
