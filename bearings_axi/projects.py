@@ -133,6 +133,7 @@ def normalize_repo_to_project(
         return None
 
     by_name = {p.name: p.name for p in projects}
+    lower_map = {p.name.lower(): p.name for p in projects}
     if cleaned in by_name:
         return by_name[cleaned]
 
@@ -142,10 +143,16 @@ def normalize_repo_to_project(
         return by_name[basename]
 
     # Case-insensitive fallback against registered project names
-    lower_map = {p.name.lower(): p.name for p in projects}
     if cleaned.lower() in lower_map:
         return lower_map[cleaned.lower()]
     if basename.lower() in lower_map:
         return lower_map[basename.lower()]
+    if basename.lower().endswith(".git"):
+        stripped = basename[:-4]
+        if stripped in by_name:
+            return by_name[stripped]
+        if stripped.lower() in lower_map:
+            return lower_map[stripped.lower()]
+        return stripped or cleaned
 
     return basename or cleaned

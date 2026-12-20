@@ -119,6 +119,56 @@ def test_multi_home_and_filters() -> None:
     assert proj_only.counts[COLUMN_UNDERWAY] == 1
 
 
+def test_filter_board_project_matches_normalized_project_exactly() -> None:
+    def _proj(name: str) -> ProjectEntry:
+        return ProjectEntry(
+            name=name,
+            mode="no-mistakes",
+            raw_mode="no-mistakes",
+            yolo=False,
+            branch_prefix="fm/",
+            forge="none",
+            pr="auto",
+            description="",
+        )
+
+    projects = [_proj("api"), _proj("api-gateway")]
+    snap = {
+        "schema": "fm-bearings.v1",
+        "home": "test-home",
+        "generated": "2026-12-20T16:00:00Z",
+        "decisions_open": [],
+        "in_flight": [
+            {"id": "task-api", "state": "working", "repo": "api", "name": "API"},
+            {
+                "id": "task-gateway",
+                "state": "working",
+                "repo": "/Users/x/api-gateway",
+                "name": "Gateway",
+            },
+            {
+                "id": "task-git",
+                "state": "working",
+                "repo": "/Users/x/api-gateway.git",
+                "name": "Gateway clone",
+            },
+            {"id": "task-tmp", "state": "working", "repo": "/tmp/repos/foo", "name": "Foo"},
+        ],
+        "gates": [],
+        "landed": [],
+    }
+    board = build_board(snap, projects)
+
+    def _ids(filtered):
+        return sorted(card.id for cards in filtered.columns.values() for card in cards)
+
+    assert _ids(filter_board(board, project="api")) == ["task-api"]
+    assert _ids(filter_board(board, project="API")) == ["task-api"]
+    assert _ids(filter_board(board, project="api-gateway")) == ["task-gateway", "task-git"]
+    assert _ids(filter_board(board, project="foo")) == ["task-tmp"]
+    assert _ids(filter_board(board, project="tmp")) == []
+
+
 def test_sorted_projects_by_latest_card_activity_with_real_snapshot_shape() -> None:
     snap = load_fixture_json("real_shape_fleet.json")
     task_list_text = (Path(__file__).parent / "fixtures" / "real_shape_task_list.toon").read_text(

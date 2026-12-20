@@ -109,6 +109,25 @@ def test_board_json_and_filters(stub_home: StubHome, capsys: pytest.CaptureFixtu
     assert data["underway"][0]["id"] == "bearings-axi-v1"
 
 
+def test_board_project_filter_matches_exact_project(
+    stub_home: StubHome, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rc = cli_main(
+        [
+            "board",
+            "--home",
+            str(stub_home.root),
+            "--project",
+            "example",
+            "--json",
+        ]
+    )
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    for key in ("captains_call", "underway", "charted_next", "landed"):
+        assert data[key] == []
+
+
 def test_show_truncation_and_full(stub_home: StubHome, capsys: pytest.CaptureFixture[str]) -> None:
     long_body = "x" * 2000
     stub_home.configure(

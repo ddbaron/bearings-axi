@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from textual.containers import Vertical
 from textual.widgets import Button, Input, ListView, Static
@@ -39,6 +40,37 @@ def test_tui_projects_drawer_and_filter(stub_home: StubHome) -> None:
             underway = app.query_one("#col-underway", KanbanColumn)
             assert len(underway.cards) == 1
             assert underway.cards[0].card.id == "bearings-axi-v1"
+
+    asyncio.run(_run())
+
+
+def test_tui_project_filter_matches_normalized_project_exactly(stub_home: StubHome) -> None:
+    snap = {
+        "schema": "fm-bearings.v1",
+        "home": "test-home",
+        "generated": "2026-12-20T16:00:00Z",
+        "decisions_open": [],
+        "in_flight": [
+            {"id": "task-api", "state": "working", "repo": "api", "name": "API"},
+            {
+                "id": "task-gateway",
+                "state": "working",
+                "repo": "/Users/x/api-gateway",
+                "name": "Gateway",
+            },
+        ],
+        "gates": [],
+        "landed": [],
+    }
+    stub_home.configure(snapshot_raw=json.dumps(snap))
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0, initial_project="api")
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            underway = app.query_one("#col-underway", KanbanColumn)
+            assert [card.card.id for card in underway.cards] == ["task-api"]
 
     asyncio.run(_run())
 

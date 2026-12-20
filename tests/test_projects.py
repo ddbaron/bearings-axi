@@ -67,5 +67,7 @@ def test_normalize_repo_to_project() -> None:
     assert normalize_repo_to_project("/Users/example/src/bearings-axi", projects) == "bearings-axi"
     assert normalize_repo_to_project("alpha-service", projects) == "alpha-service"
     assert normalize_repo_to_project("/tmp/unregistered-repo", projects) == "unregistered-repo"
+    assert normalize_repo_to_project("/tmp/src/alpha-service.git", projects) == "alpha-service"
+    assert normalize_repo_to_project("/tmp/unregistered-repo.git", projects) == "unregistered-repo"
     assert normalize_repo_to_project("-", projects) is None
     assert normalize_repo_to_project(None, projects) is None

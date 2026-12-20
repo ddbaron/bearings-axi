@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
+import pytest
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Button, Static, TextArea
 
+import bearings_axi.tui.modals.card_detail as card_detail_module
 from bearings_axi.firstmate import resolve_home
 from bearings_axi.tui.app import BearingsApp
 from bearings_axi.tui.layout import card_detail_min_size
@@ -67,6 +70,74 @@ def test_tui_open_card_preview_report_and_submit_answer(stub_home: StubHome) -> 
             ]
             assert len(hold_calls) == 1
             assert "Option A: Python + Textual" in str(hold_calls[0]["stdin"])
+
+    asyncio.run(_run())
+
+
+def test_tui_card_detail_dismiss_ignores_late_live_detail_callback(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    captured: list[tuple[object, tuple[object, ...], dict[str, object]]] = []
+    original_call = BearingsApp.call_from_thread
+
+    def _capture(self, callback, *args, **kwargs):
+        if isinstance(getattr(callback, "__self__", None), CardDetailModal):
+            captured.append((callback, args, kwargs))
+            return None
+        return original_call(self, callback, *args, **kwargs)
+
+    monkeypatch.setattr(BearingsApp, "call_from_thread", _capture)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, CardDetailModal)
+            for _ in range(30):
+                if captured:
+                    break
+                await pilot.pause(0.05)
+            assert len(captured) == 1
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+            callback, args, kwargs = captured[0]
+            assert callable(callback)
+            callback(*args, **kwargs)
+            assert not isinstance(app.screen, CardDetailModal)
+
+    asyncio.run(_run())
+
+
+def test_tui_card_detail_dismiss_during_slow_live_load(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    original_fetch = card_detail_module.fetch_task_detail
+
+    def _slow_fetch(*args, **kwargs):
+        time.sleep(0.3)
+        return original_fetch(*args, **kwargs)
+
+    monkeypatch.setattr(card_detail_module, "fetch_task_detail", _slow_fetch)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.05)
+            assert isinstance(app.screen, CardDetailModal)
+            await pilot.press("q")
+            await pilot.pause(0.45)
+            assert not isinstance(app.screen, CardDetailModal)
+            await pilot.press("r")
+            await wait_for_board(app, pilot)
 
     asyncio.run(_run())
 

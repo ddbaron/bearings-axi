@@ -444,9 +444,7 @@ def filter_board(
 
     def _matches(card: Card) -> bool:
         if proj_lower:
-            card_proj = (card.project or "").lower()
-            card_repo = (card.repo or "").lower()
-            if proj_lower != card_proj and proj_lower not in card_repo:
+            if proj_lower != (card.project or "").lower():
                 return False
         if owner_clean and card.owner != owner_clean:
             return False

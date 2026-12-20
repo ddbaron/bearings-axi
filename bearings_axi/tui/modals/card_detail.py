@@ -232,10 +232,13 @@ class CardDetailModal(ModalScreen[bool]):
             lines.append("\n(Secondmate-owned task: read-only in v1; open that home directly.)")
         return "\n".join(lines) if lines else c.summary
 
+    def _is_screen_attached(self) -> bool:
+        return not (self._closing or self._closed or self._pruning) and self.is_attached
+
     @work(thread=True, exclusive=True)
     def _load_live_detail(self) -> None:
         c = self._card
-        if c.owner != "(main)" or c.is_warning:
+        if c.owner != "(main)" or c.is_warning or not self._is_screen_attached():
             return
         notice = ""
         notice_is_error = False
@@ -263,15 +266,21 @@ class CardDetailModal(ModalScreen[bool]):
 
         release_on_answer = should_release_on_answer(self._config, c.id, detail)
 
-        self.app.call_from_thread(
-            self._apply_live_detail,
-            detail,
-            notice,
-            notice_is_error,
-            can_decide,
-            release_on_answer,
-            reconcile_bound,
-        )
+        if not self._is_screen_attached():
+            return
+        try:
+            app = self.app
+            app.call_from_thread(
+                self._apply_live_detail,
+                detail,
+                notice,
+                notice_is_error,
+                can_decide,
+                release_on_answer,
+                reconcile_bound,
+            )
+        except RuntimeError:
+            return
 
     def _format_live_detail(self, detail: TaskDetail) -> str:
         lines: list[str] = []
@@ -320,6 +329,8 @@ class CardDetailModal(ModalScreen[bool]):
         release_on_answer: bool,
         reconcile_bound: bool,
     ) -> None:
+        if not self._is_screen_attached():
+            return
         self._detail = detail
         self._can_decide = can_decide
         self._release_on_answer = release_on_answer
