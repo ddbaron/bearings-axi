@@ -1,0 +1,15 @@
+count: 10 of 10 total
+tasks[10]{id,state,kind,repo,title,created,closed}:
+  bearings-axi-v1,in_flight,task,"-","Build bearings-axi v1",2026-12-20,"-"
+  alpha-worker-1,in_flight,ship,alpha-service,"Implement alpha streaming",2026-12-20,"-"
+  call-alpha-1,held,ship,alpha-service,"Confirm alpha rollout window",2026-12-19,"-"
+  call-beta-1,held,ship,beta-cli,"Approve beta CLI flag rename",2026-12-18,"-"
+  call-beta-2,held,scout,beta-cli,"Review beta scout options",2026-12-16,"-"
+  call-norepo-1,held,task,"-","Unassigned backlog task",2026-12-20,"-"
+  gate-local-1,queued,ship,local-lab,"Queued local experiment",2026-12-15,"-"
+  gate-alpha-1,queued,ship,alpha-service,"Queued alpha migration",2026-12-17,"-"
+  landed-manual-1,done,ship,manual-pr-repo,"Landed manual PR helper",2026-12-14,2026-12-20
+  landed-beta-1,done,ship,beta-cli,"Landed beta parser fix",2026-12-12,2026-12-17
+help[2]:
+  - tasks-axi show <id>
+  - tasks-axi list --state in_flight

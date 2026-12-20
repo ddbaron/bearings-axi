@@ -98,6 +98,16 @@ if rc != 0:
     sys.stderr.write(str(ctrl.get("tasks_stderr", "task not found")) + "\\n")
     raise SystemExit(rc)
 
+sub = sys.argv[1] if len(sys.argv) > 1 else ""
+if sub == "list":
+    custom_list = ctrl.get("task_list_text")
+    if custom_list is not None:
+        sys.stdout.write(str(custom_list))
+        raise SystemExit(0)
+    list_fixture = ctrl.get("task_list_fixture", "sample_task_list.toon")
+    sys.stdout.write((Path(__FIXTURES__) / list_fixture).read_text(encoding="utf-8"))
+    raise SystemExit(0)
+
 custom_body = ctrl.get("task_detail_text")
 if custom_body is not None:
     sys.stdout.write(str(custom_body))

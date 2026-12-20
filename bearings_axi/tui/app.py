@@ -20,7 +20,7 @@ from ..contracts import (
     ExitCode,
     HomeConfig,
 )
-from ..firstmate import ProcessTracker, fetch_snapshot
+from ..firstmate import ProcessTracker, fetch_snapshot, fetch_task_metadata
 from ..projects import load_projects
 from .layout import board_min_size, format_too_small_message, is_below_min_size
 from .modals import CardDetailModal, ProjectsModal
@@ -177,7 +177,12 @@ class BearingsApp(App[int]):
                 tracker=self._tracker,
             )
             projects = load_projects(self._config.data_dir)
-            board = build_board(snapshot, projects)
+            task_meta = fetch_task_metadata(
+                self._config,
+                timeout=self._timeout,
+                tracker=self._tracker,
+            )
+            board = build_board(snapshot, projects, task_meta=task_meta)
             now_str = _dt.datetime.now().strftime("%H:%M:%S")
             self.call_from_thread(self._on_refresh_success, board, now_str)
         except CliError as exc:

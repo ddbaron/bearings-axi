@@ -1,0 +1,119 @@
+{
+  "schema": "fm-bearings.v1",
+  "home": "test-home/firstmate",
+  "generated": "2026-12-20T16:00:00Z",
+  "contributions": {
+    "proven_clear": false,
+    "checked": 2,
+    "known": 2,
+    "captain": []
+  },
+  "decisions_open": [
+    {
+      "id": "call-alpha-1",
+      "key": "call-alpha-1",
+      "verb": "decide",
+      "summary": "Confirm alpha rollout window",
+      "question": "Ship alpha rollout tonight or tomorrow morning?",
+      "owner": "(main)"
+    },
+    {
+      "id": "call-beta-1",
+      "key": "call-beta-1",
+      "verb": "decide",
+      "summary": "Approve beta CLI flag rename",
+      "question": "Keep deprecated alias for one release?",
+      "owner": "(main)"
+    },
+    {
+      "id": "call-beta-2",
+      "key": "call-beta-2",
+      "verb": "decide",
+      "summary": "Review beta scout options",
+      "question": "Pick option A or B from scout report.",
+      "owner": "(main)"
+    },
+    {
+      "id": "call-remote-1",
+      "key": "call-remote-1",
+      "verb": "decide",
+      "summary": "Remote secondmate decision",
+      "question": "Approve remote staging cutover?",
+      "owner": "mate-east"
+    },
+    {
+      "id": "call-norepo-1",
+      "key": "call-norepo-1",
+      "verb": "decide",
+      "summary": "Unassigned backlog task",
+      "question": "Assign a repository before dispatch?",
+      "owner": "(main)"
+    }
+  ],
+  "in_flight": [
+    {
+      "id": "bearings-axi-v1",
+      "kind": "task",
+      "state": "working",
+      "repo": "/tmp/repos/bearings-axi",
+      "name": "Build bearings-axi v1",
+      "doing": "Implementing batched task metadata lookup"
+    },
+    {
+      "id": "alpha-worker-1",
+      "kind": "ship",
+      "state": "working",
+      "repo": "alpha-service",
+      "name": "Implement alpha streaming",
+      "doing": "Running integration tests"
+    }
+  ],
+  "gates": [
+    {
+      "id": "gate-local-1",
+      "title": "Queued local experiment",
+      "title_full": "Queued local experiment",
+      "blocked_by": "-",
+      "reason": "queued",
+      "reason_full": "queued for next slot",
+      "owner": "(main)",
+      "filed": "2026-12-19"
+    },
+    {
+      "id": "gate-alpha-1",
+      "title": "Queued alpha migration",
+      "title_full": "Queued alpha migration",
+      "blocked_by": "alpha-worker-1",
+      "reason": "blocked",
+      "reason_full": "waiting on alpha-worker-1",
+      "owner": "(main)",
+      "filed": "2026-12-18"
+    }
+  ],
+  "landed": [
+    {
+      "id": "landed-manual-1",
+      "what": "Landed manual PR helper",
+      "artifact": "https://github.com/example/manual-pr-repo/pull/12",
+      "owner": "(main)"
+    },
+    {
+      "id": "landed-beta-1",
+      "what": "Landed beta parser fix",
+      "artifact": "https://github.com/example/beta-cli/pull/41",
+      "owner": "(main)"
+    }
+  ],
+  "secondmates": [
+    {
+      "id": "mate-east",
+      "state": "active",
+      "source": "live",
+      "freshness": "live"
+    }
+  ],
+  "secondmate_reconcile": [],
+  "omitted": [],
+  "recorded_prs": [],
+  "reports": []
+}

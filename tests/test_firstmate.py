@@ -14,6 +14,7 @@ from bearings_axi.firstmate import (
     check_hold_open,
     fetch_snapshot,
     fetch_task_detail,
+    fetch_task_metadata,
     read_scout_report,
     resolve_home,
     submit_answer,
@@ -226,3 +227,27 @@ def test_fetch_task_detail_parses_real_tasks_axi_show_envelope(stub_home: StubHo
     assert detail.deps == ()
     assert detail.links == ()
     assert "Captain hold set:" in detail.body
+
+
+def test_fetch_task_metadata_batched_list_and_sentinel_normalization(stub_home: StubHome) -> None:
+    stub_home.configure(task_list_fixture="real_shape_task_list.toon")
+    config = resolve_home(str(stub_home.root))
+    meta = fetch_task_metadata(config)
+
+    assert len(meta) == 10
+    assert meta["bearings-axi-v1"].repo == ""  # "-" normalized to ""
+    assert meta["bearings-axi-v1"].created == "2026-12-20"
+    assert meta["bearings-axi-v1"].closed == ""
+    assert meta["call-alpha-1"].repo == "alpha-service"
+    assert meta["call-alpha-1"].created == "2026-12-19"
+    assert meta["landed-manual-1"].repo == "manual-pr-repo"
+    assert meta["landed-manual-1"].closed == "2026-12-20"
+
+    # Single batched list invocation
+    calls = [c for c in stub_home.read_calls() if c["script"] == "fm-tasks-axi.sh"]
+    assert len(calls) == 1
+    assert calls[0]["argv"] == ["list", "--fields", "created,closed", "--limit", "1000"]
+
+    # Non-zero exit degrades gracefully to empty dict
+    stub_home.configure(tasks_rc=1)
+    assert fetch_task_metadata(config) == {}

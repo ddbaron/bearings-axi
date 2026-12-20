@@ -16,6 +16,7 @@ from .contracts import (
     Card,
     ProjectEntry,
     SecondmateStatus,
+    TaskMeta,
 )
 from .projects import normalize_repo_to_project
 
@@ -83,6 +84,37 @@ def _extract_activity_timestamp(row: Mapping[str, object]) -> str | None:
     return best_raw
 
 
+def _freshest_activity(*candidates: object) -> str | None:
+    best_epoch: float | None = None
+    best_raw: str | None = None
+    for val in candidates:
+        epoch = _parse_activity_epoch(val)
+        if epoch is not None and (best_epoch is None or epoch > best_epoch):
+            best_epoch = epoch
+            best_raw = str(val).strip()
+    return best_raw
+
+
+def _resolve_card_meta(
+    row: Mapping[str, object],
+    tid: str,
+    owner: str,
+    repo_by_id: Mapping[str, str | None],
+    task_meta: Mapping[str, TaskMeta],
+) -> tuple[str | None, str | None, TaskMeta | None]:
+    meta = task_meta.get(tid) if owner == "(main)" else None
+    raw_repo = _str(row.get("repo")).strip()
+    if raw_repo == "-":
+        raw_repo = ""
+    repo = raw_repo or repo_by_id.get(tid) or (meta.repo if meta and meta.repo else None)
+    activity_at = _freshest_activity(
+        _extract_activity_timestamp(row),
+        meta.closed if meta else None,
+        meta.created if meta else None,
+    )
+    return repo, activity_at, meta
+
+
 def _is_warning_gate(row: Mapping[str, object]) -> bool:
     gate_id = _str(row.get("id"))
     if gate_id in WARNING_GATE_IDS:
@@ -96,8 +128,10 @@ def _is_warning_gate(row: Mapping[str, object]) -> bool:
 def build_board(
     snapshot: Mapping[str, object],
     projects: Sequence[ProjectEntry] = (),
+    task_meta: Mapping[str, TaskMeta] | None = None,
 ) -> BoardView:
     """Transform an fm-bearings.v1 JSON dict into the 4-column Kanban BoardView."""
+    meta_by_id: Mapping[str, TaskMeta] = task_meta if task_meta is not None else {}
     home = _str(snapshot.get("home")) or "(unknown)"
     generated = _str(snapshot.get("generated"))
 
@@ -131,8 +165,8 @@ def build_board(
         tid = _str(row.get("id"))
         if tid:
             underway_ids.add(tid)
-            repo_raw = _str(row.get("repo"))
-            repo_by_id[tid] = repo_raw or None
+            repo_raw = _str(row.get("repo")).strip()
+            repo_by_id[tid] = None if (not repo_raw or repo_raw == "-") else repo_raw
 
     # 1. Captain's Call: decisions_open[] + deduplicated contributions.captain[]
     decisions_rows = _list_of_dicts(snapshot.get("decisions_open"))
@@ -147,7 +181,7 @@ def build_board(
         owner = _str(row.get("owner")) or "(main)"
         summary = _str(row.get("summary")) or tid
         question = _str(row.get("question")) or summary
-        repo = _str(row.get("repo")) or repo_by_id.get(tid)
+        repo, activity_at, _ = _resolve_card_meta(row, tid, owner, repo_by_id, meta_by_id)
         project = normalize_repo_to_project(repo, projects)
         captains_cards.append(
             Card(
@@ -160,7 +194,7 @@ def build_board(
                 repo=repo,
                 project=project,
                 question=question,
-                activity_at=_extract_activity_timestamp(row),
+                activity_at=activity_at,
                 pr_url=_str(row.get("pr_url")) or recorded_prs.get(tid),
                 report_path=reports.get(tid),
                 also_underway=(tid in underway_ids),
@@ -177,7 +211,7 @@ def build_board(
         seen_captain_ids.add(tid)
         owner = _str(row.get("owner")) or "(main)"
         summary = _str(row.get("summary") or row.get("title") or row.get("reason")) or tid
-        repo = _str(row.get("repo")) or repo_by_id.get(tid)
+        repo, activity_at, _ = _resolve_card_meta(row, tid, owner, repo_by_id, meta_by_id)
         project = normalize_repo_to_project(repo, projects)
         captains_cards.append(
             Card(
@@ -190,7 +224,7 @@ def build_board(
                 repo=repo,
                 project=project,
                 question=_str(row.get("question")) or summary,
-                activity_at=_extract_activity_timestamp(row),
+                activity_at=activity_at,
                 pr_url=recorded_prs.get(tid),
                 report_path=reports.get(tid),
                 also_underway=(tid in underway_ids),
@@ -207,7 +241,7 @@ def build_board(
             continue
         owner = tid.split("/", 1)[0] if "/" in tid else "(main)"
         state = _str(row.get("state")) or "working"
-        repo = _str(row.get("repo")) or None
+        repo, activity_at, _ = _resolve_card_meta(row, tid, owner, repo_by_id, meta_by_id)
         project = normalize_repo_to_project(repo, projects)
         name = _str(row.get("name")) or tid
         doing = _str(row.get("doing")) or state
@@ -223,7 +257,7 @@ def build_board(
                 repo=repo,
                 project=project,
                 doing=doing,
-                activity_at=_extract_activity_timestamp(row),
+                activity_at=activity_at,
                 pr_url=recorded_prs.get(tid),
                 report_path=reports.get(tid),
                 has_captain_hold=(tid in seen_captain_ids),
@@ -253,9 +287,13 @@ def build_board(
         blocked_by = _str(row.get("blocked_by"))
         filed_raw = row.get("filed")
         filed = _str(filed_raw) if filed_raw else None
-        repo = _str(row.get("repo")) or None
-        project = normalize_repo_to_project(repo, projects)
         is_warn = _is_warning_gate(row)
+        if is_warn:
+            repo = _str(row.get("repo")).strip() or None
+            activity_at = _extract_activity_timestamp(row)
+        else:
+            repo, activity_at, _ = _resolve_card_meta(row, tid, owner, repo_by_id, meta_by_id)
+        project = normalize_repo_to_project(repo, projects)
         card = Card(
             id=tid,
             column=COLUMN_CHARTED_NEXT,
@@ -268,7 +306,7 @@ def build_board(
             reason=reason_full,
             blocked_by="" if blocked_by == "-" else blocked_by,
             filed=filed,
-            activity_at=_extract_activity_timestamp(row),
+            activity_at=activity_at,
             pr_url=_str(row.get("pr_url")) or recorded_prs.get(tid),
             report_path=reports.get(tid),
             is_warning=is_warn,
@@ -316,7 +354,7 @@ def build_board(
             if artifact.startswith("https://")
             else (_str(row.get("pr_url")) or recorded_prs.get(tid))
         )
-        repo = _str(row.get("repo")) or None
+        repo, activity_at, _ = _resolve_card_meta(row, tid, owner, repo_by_id, meta_by_id)
         project = normalize_repo_to_project(repo, projects)
         landed_cards.append(
             Card(
@@ -329,7 +367,7 @@ def build_board(
                 state="done",
                 repo=repo,
                 project=project,
-                activity_at=_extract_activity_timestamp(row),
+                activity_at=activity_at,
                 artifact=artifact,
                 pr_url=pr_url,
                 report_path=reports.get(tid),

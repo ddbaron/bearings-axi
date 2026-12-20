@@ -366,32 +366,11 @@ def test_tui_vim_motions_projects_modal_and_board(stub_home: StubHome) -> None:
 def test_tui_projects_modal_sorted_by_latest_activity_and_count_beside_name(
     stub_home: StubHome,
 ) -> None:
-    snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
-    snap["in_flight"] = [
-        {
-            "id": "b-1",
-            "repo": "beta-cli",
-            "name": "Beta newest",
-            "updated_at": "2026-12-20T15:00:00Z",
-        },
-        {
-            "id": "a-1",
-            "repo": "alpha-service",
-            "name": "Alpha older",
-            "updated_at": "2026-12-20T09:00:00Z",
-        },
-    ]
-    snap["decisions_open"] = []
-    snap["gates"] = [
-        {
-            "id": "g-1",
-            "repo": "bearings-axi",
-            "title": "Bearings gate",
-            "reason": "queued",
-            "filed": "2026-12-19",
-        }
-    ]
-    stub_home.configure(snapshot_raw=json.dumps(snap))
+    stub_home.configure(
+        snapshot_fixture="real_shape_fleet.json",
+        task_list_fixture="real_shape_task_list.toon",
+    )
+    stub_home.clear_calls()
     config = resolve_home(str(stub_home.root))
 
     async def _run() -> None:
@@ -403,19 +382,33 @@ def test_tui_projects_modal_sorted_by_latest_activity_and_count_beside_name(
             assert isinstance(app.screen, ProjectsModal)
             # _choices[0] is None ("All projects"), followed by sorted project names
             project_order = app.screen._choices[1:]
-            assert project_order[:3] == ["beta-cli", "alpha-service", "bearings-axi"]
-            assert project_order[3:] == sorted(project_order[3:], key=str.lower)
+            assert project_order == [
+                "alpha-service",
+                "bearings-axi",
+                "manual-pr-repo",
+                "local-lab",
+                "beta-cli",
+                "legacy-proj",
+            ]
 
             labels = [str(lbl.render()) for lbl in app.screen.query("#projects-list Label")]
-            # Count is displayed right beside the project name
-            assert labels[1].startswith("beta-cli (1)")
-            assert labels[2].startswith("alpha-service (1)")
-            assert labels[3].startswith("bearings-axi (1)")
+            # Count is displayed right beside the project name across all 4 columns
+            assert labels[1].startswith("alpha-service (3)")
+            assert labels[2].startswith("bearings-axi (1)")
+            assert labels[3].startswith("manual-pr-repo (1)")
+            assert labels[4].startswith("local-lab (1)")
+            assert labels[5].startswith("beta-cli (3)")
+            assert labels[6].startswith("legacy-proj (0)")
 
             await pilot.press("q")
             await pilot.pause(0.1)
 
     asyncio.run(_run())
+
+    # Single batched fm-tasks-axi.sh list call during board refresh
+    task_calls = [c for c in stub_home.read_calls() if c["script"] == "fm-tasks-axi.sh"]
+    assert len(task_calls) == 1
+    assert task_calls[0]["argv"] == ["list", "--fields", "created,closed", "--limit", "1000"]
 
 
 def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> None:

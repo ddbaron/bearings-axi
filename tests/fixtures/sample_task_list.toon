@@ -1,0 +1,10 @@
+count: 6 of 6 total
+tasks[6]{id,state,kind,repo,title,created,closed}:
+  bearings-axi-v1,in_flight,ship,bearings-axi,"Build bearings-axi v1",2026-12-20,"-"
+  call-design-1,held,scout,bearings-axi,"Confirm bearings-axi v1 stack",2026-12-19,"-"
+  call-underway-1,in_flight,ship,alpha-service,"Clarify alpha rollout window",2026-12-20,"-"
+  done-awaiting-1,in_flight,ship,beta-cli,"Finish beta CLI flags",2026-12-18,"-"
+  queued-1,queued,ship,local-lab,"Run local experiment",2026-12-17,"-"
+  landed-1,done,ship,beta-cli,"Shipped parser cleanup",2026-12-15,2026-12-19
+help[1]:
+  - tasks-axi show <id>

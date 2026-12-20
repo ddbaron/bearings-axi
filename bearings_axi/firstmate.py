@@ -2,6 +2,7 @@
 
 Reads go exclusively through:
 - bin/fm-bearings-snapshot.sh --json --fields gate-text
+- bin/fm-tasks-axi.sh list --fields created,closed --limit 1000
 - bin/fm-tasks-axi.sh show <id> --full
 - data/projects.md (via bearings_axi.projects)
 - bounded read-only scout report preview under data/
@@ -43,6 +44,7 @@ from .contracts import (
     DecisionResult,
     HomeConfig,
     TaskDetail,
+    TaskMeta,
     failure,
     usage_error,
 )
@@ -359,6 +361,67 @@ def _parse_task_show_output(stdout: str) -> dict[str, object]:
     if body_lines:
         result["body"] = "\n".join(body_lines)
     return result
+
+
+def _parse_task_list_output(stdout: str) -> dict[str, TaskMeta]:
+    stripped = stdout.strip()
+    if not stripped:
+        return {}
+    decoded: object = None
+    try:
+        decoded = toon_format.decode(stripped)
+    except Exception:
+        try:
+            decoded = json.loads(stripped)
+        except Exception:
+            return {}
+
+    rows: object = None
+    if isinstance(decoded, dict):
+        rows = decoded.get("tasks")
+    elif isinstance(decoded, list):
+        rows = decoded
+    if not isinstance(rows, list):
+        return {}
+
+    result: dict[str, TaskMeta] = {}
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        tid = _as_opt_str(item.get("id"))
+        if not tid:
+            continue
+        result[tid] = TaskMeta(
+            id=tid,
+            repo=_as_opt_str(item.get("repo")),
+            kind=_as_opt_str(item.get("kind")),
+            state=_as_opt_str(item.get("state")),
+            created=_as_opt_str(item.get("created")),
+            closed=_as_opt_str(item.get("closed")),
+        )
+    return result
+
+
+def fetch_task_metadata(
+    config: HomeConfig,
+    *,
+    timeout: float = DETAIL_TIMEOUT_SECONDS,
+    tracker: ProcessTracker | None = None,
+) -> dict[str, TaskMeta]:
+    """Fetch batched per-task repo and activity dates via fm-tasks-axi.sh list."""
+    try:
+        rc, stdout, _ = _run_script(
+            config,
+            "fm-tasks-axi.sh",
+            ["list", "--fields", "created,closed", "--limit", "1000"],
+            timeout=timeout,
+            tracker=tracker,
+        )
+    except Exception:
+        return {}
+    if rc != 0:
+        return {}
+    return _parse_task_list_output(stdout)
 
 
 def fetch_task_detail(

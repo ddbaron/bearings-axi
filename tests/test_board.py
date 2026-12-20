@@ -19,8 +19,8 @@ from bearings_axi.contracts import (
     COLUMN_CHARTED_NEXT,
     COLUMN_LANDED,
     COLUMN_UNDERWAY,
-    ProjectEntry,
 )
+from bearings_axi.firstmate import _parse_task_list_output
 from bearings_axi.output import encode_document
 from bearings_axi.projects import parse_projects_text
 
@@ -119,90 +119,68 @@ def test_multi_home_and_filters() -> None:
     assert counts["alpha-service"] == 1
 
 
-def test_sorted_projects_by_latest_card_activity_and_ties() -> None:
-    def _proj(name: str) -> ProjectEntry:
-        return ProjectEntry(
-            name=name,
-            mode="no-mistakes",
-            raw_mode="no-mistakes",
-            yolo=False,
-            branch_prefix="",
-            forge="",
-            pr="",
-            description="",
-        )
+def test_sorted_projects_by_latest_card_activity_with_real_snapshot_shape() -> None:
+    snap = load_fixture_json("real_shape_fleet.json")
+    task_list_text = (Path(__file__).parent / "fixtures" / "real_shape_task_list.toon").read_text(
+        encoding="utf-8"
+    )
+    task_meta = _parse_task_list_output(task_list_text)
+    projects = _sample_projects()
 
-    projects = [
-        _proj("zero-b"),
-        _proj("beta-proj"),
-        _proj("delta-proj"),
-        _proj("gamma-proj"),
-        _proj("zero-a"),
-        _proj("alpha-proj"),
-        _proj("zeta-proj"),
-    ]
-    snap = {
-        "schema": "fm-bearings.v1",
-        "home": "test-home",
-        "generated": "2026-12-20T16:00:00Z",
-        "in_flight": [
-            {
-                "id": "z-1",
-                "repo": "zeta-proj",
-                "name": "Zeta newest",
-                "updated_at": "2026-12-20T15:00:00Z",
-            },
-            {
-                "id": "b-1",
-                "repo": "beta-proj",
-                "name": "Beta tied",
-                "updated_at": "2026-12-20T12:00:00Z",
-            },
-            {
-                "id": "a-1",
-                "repo": "alpha-proj",
-                "name": "Alpha tied",
-                "updated_at": "2026-12-20T12:00:00Z",
-            },
-            {
-                "id": "d-1",
-                "repo": "delta-proj",
-                "name": "Delta undated",
-            },
-        ],
-        "gates": [
-            {
-                "id": "b-2",
-                "repo": "beta-proj",
-                "title": "Beta older gate",
-                "reason": "queued",
-                "filed": "2026-12-18",
-            },
-            {
-                "id": "g-1",
-                "repo": "gamma-proj",
-                "title": "Gamma gate",
-                "reason": "queued",
-                "filed": "2026-12-19",
-            },
-        ],
-        "decisions_open": [],
-        "landed": [],
-    }
-    board = build_board(snap, projects)
+    board = build_board(snap, projects, task_meta=task_meta)
+
+    # Cards across all four columns resolve project & activity from task_meta + gates.filed
+    captains_by_id = {c.id: c for c in board.columns[COLUMN_CAPTAINS_CALL]}
+    assert captains_by_id["call-alpha-1"].project == "alpha-service"
+    assert captains_by_id["call-alpha-1"].activity_at == "2026-12-19"
+    assert captains_by_id["call-beta-1"].project == "beta-cli"
+    assert captains_by_id["call-beta-2"].project == "beta-cli"
+    # Remote secondmate row and repo="-" task remain unassigned
+    assert captains_by_id["call-remote-1"].project is None
+    assert captains_by_id["call-norepo-1"].project is None
+
+    # in_flight keeps its snapshot repo even when backlog has repo="-", and gets created date
+    underway_by_id = {c.id: c for c in board.columns[COLUMN_UNDERWAY]}
+    assert underway_by_id["bearings-axi-v1"].project == "bearings-axi"
+    assert underway_by_id["bearings-axi-v1"].activity_at == "2026-12-20"
+
+    # gates use fresher of gates[].filed and task_meta.created
+    gates_by_id = {c.id: c for c in board.columns[COLUMN_CHARTED_NEXT]}
+    assert gates_by_id["gate-local-1"].project == "local-lab"
+    assert gates_by_id["gate-local-1"].activity_at == "2026-12-19"
+
+    # landed uses task_meta.closed
+    landed_by_id = {c.id: c for c in board.columns[COLUMN_LANDED]}
+    assert landed_by_id["landed-manual-1"].project == "manual-pr-repo"
+    assert landed_by_id["landed-manual-1"].activity_at == "2026-12-20"
+    assert landed_by_id["landed-beta-1"].project == "beta-cli"
+    assert landed_by_id["landed-beta-1"].activity_at == "2026-12-17"
+
     ordered = sorted_projects_for_board(projects, board)
+    # 2026-12-20 tie breaks alphabetically: alpha-service, bearings-axi, manual-pr-repo
+    # then 2026-12-19 (local-lab), 2026-12-18 (beta-cli), then 0-card projects (legacy-proj)
     assert [p.name for p, _, _ in ordered] == [
-        "zeta-proj",
-        "alpha-proj",
-        "beta-proj",
-        "gamma-proj",
-        "delta-proj",
-        "zero-a",
-        "zero-b",
+        "alpha-service",
+        "bearings-axi",
+        "manual-pr-repo",
+        "local-lab",
+        "beta-cli",
+        "legacy-proj",
     ]
     by_name = {p.name: (cnt, ts) for p, cnt, ts in ordered}
-    assert by_name["zeta-proj"] == (1, "2026-12-20T15:00:00Z")
-    assert by_name["beta-proj"] == (2, "2026-12-20T12:00:00Z")
-    assert by_name["gamma-proj"] == (1, "2026-12-19")
-    assert by_name["delta-proj"] == (1, None)
-    assert by_name["zero-a"] == (0, None)
+    assert by_name == {
+        "alpha-service": (3, "2026-12-20"),
+        "bearings-axi": (1, "2026-12-20"),
+        "manual-pr-repo": (1, "2026-12-20"),
+        "local-lab": (1, "2026-12-19"),
+        "beta-cli": (3, "2026-12-18"),
+        "legacy-proj": (0, None),
+    }
+    # Project counts equal exact number of assigned board cards across all 4 columns
+    assigned_cards = sum(
+        1
+        for col in (COLUMN_CAPTAINS_CALL, COLUMN_UNDERWAY, COLUMN_CHARTED_NEXT, COLUMN_LANDED)
+        for card in board.columns[col]
+        if card.project is not None
+    )
+    assert sum(cnt for _, cnt, _ in ordered) == assigned_cards == 9

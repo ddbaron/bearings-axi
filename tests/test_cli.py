@@ -158,46 +158,39 @@ def test_decide_defer_projects_and_doctor(
     assert rc_doc in (0, 1)  # depends only on whether tasks-axi is on PATH in CI
 
 
-def test_projects_command_sorts_by_latest_activity(
+def test_projects_command_sorts_by_latest_activity_with_real_snapshot_shape(
     stub_home: StubHome, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    snap = {
-        "schema": "fm-bearings.v1",
-        "home": "test-home",
-        "generated": "2026-12-20T16:00:00Z",
-        "in_flight": [
-            {
-                "id": "b-1",
-                "repo": "beta-cli",
-                "name": "Beta work",
-                "updated_at": "2026-12-20T15:00:00Z",
-            },
-            {
-                "id": "a-1",
-                "repo": "alpha-service",
-                "name": "Alpha work",
-                "updated_at": "2026-12-20T10:00:00Z",
-            },
-        ],
-        "gates": [
-            {
-                "id": "g-1",
-                "repo": "bearings-axi",
-                "title": "Bearings gate",
-                "reason": "queued",
-                "filed": "2026-12-19",
-            },
-        ],
-        "decisions_open": [],
-        "landed": [],
-    }
-    stub_home.configure(snapshot_raw=json.dumps(snap))
+    stub_home.configure(
+        snapshot_fixture="real_shape_fleet.json",
+        task_list_fixture="real_shape_task_list.toon",
+    )
+    stub_home.clear_calls()
     rc = cli_main(["projects", "--home", str(stub_home.root)])
     assert rc == 0
     dec = toon_format.decode(capsys.readouterr().out)
     names = [row["name"] for row in dec["projects"]]
-    assert names[:3] == ["beta-cli", "alpha-service", "bearings-axi"]
-    # Zero-card projects come last, alphabetically
-    assert names[3:] == sorted(names[3:], key=str.lower)
-    assert dec["projects"][0]["active_cards"] == 1
-    assert dec["projects"][0]["latest_activity"] == "2026-12-20T15:00:00Z"
+    assert names == [
+        "alpha-service",
+        "bearings-axi",
+        "manual-pr-repo",
+        "local-lab",
+        "beta-cli",
+        "legacy-proj",
+    ]
+    by_name = {
+        row["name"]: (row["active_cards"], row["latest_activity"]) for row in dec["projects"]
+    }
+    assert by_name == {
+        "alpha-service": (3, "2026-12-20"),
+        "bearings-axi": (1, "2026-12-20"),
+        "manual-pr-repo": (1, "2026-12-20"),
+        "local-lab": (1, "2026-12-19"),
+        "beta-cli": (3, "2026-12-18"),
+        "legacy-proj": (0, "-"),
+    }
+
+    # Batched: exactly one fm-tasks-axi.sh list call, never per-card show calls
+    task_calls = [c for c in stub_home.read_calls() if c["script"] == "fm-tasks-axi.sh"]
+    assert len(task_calls) == 1
+    assert task_calls[0]["argv"] == ["list", "--fields", "created,closed", "--limit", "1000"]

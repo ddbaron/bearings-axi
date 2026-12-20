@@ -190,6 +190,18 @@ class BoardView:
 
 
 @dataclass(frozen=True)
+class TaskMeta:
+    """Lightweight per-task metadata from batched fm-tasks-axi.sh list."""
+
+    id: str
+    repo: str = ""
+    kind: str = ""
+    state: str = ""
+    created: str = ""
+    closed: str = ""
+
+
+@dataclass(frozen=True)
 class TaskDetail:
     """Full task details returned by fm-tasks-axi.sh show <id> --full."""
 

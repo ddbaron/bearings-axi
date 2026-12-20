@@ -23,6 +23,7 @@ from .firstmate import (
     check_binding,
     fetch_snapshot,
     fetch_task_detail,
+    fetch_task_metadata,
     resolve_home,
     submit_answer,
     submit_defer,
@@ -96,7 +97,8 @@ def cmd_board(cmd: ParsedCommand) -> int:
         timeout=timeout,
     )
     projects = load_projects(config.data_dir)
-    board = build_board(snapshot, projects)
+    task_meta = fetch_task_metadata(config, timeout=timeout)
+    board = build_board(snapshot, projects, task_meta=task_meta)
     filtered = filter_board(
         board,
         project=cmd.options.get("project"),
@@ -241,7 +243,8 @@ def cmd_projects(cmd: ParsedCommand) -> int:
     snapshot_warning: str | None = None
     try:
         snapshot = fetch_snapshot(config, timeout=timeout)
-        board = build_board(snapshot, projects)
+        task_meta = fetch_task_metadata(config, timeout=timeout)
+        board = build_board(snapshot, projects, task_meta=task_meta)
     except CliError as exc:
         snapshot_warning = exc.message
 
