@@ -4,7 +4,9 @@ Reads go exclusively through:
 - bin/fm-bearings-snapshot.sh --json --fields gate-text
 - bin/fm-tasks-axi.sh list --fields created,closed --limit 1000
 - bin/fm-tasks-axi.sh show <id> --full
+- bin/fm-captain-hold.sh read-only queries (open, binding)
 - data/projects.md (via bearings_axi.projects)
+- state/<id>.meta existence checks for live-worker detection
 - bounded read-only scout report preview under data/
 
 Writes go exclusively through:
@@ -127,7 +129,7 @@ def resolve_home(
     fm_root_opt: str | None = None,
     env: Mapping[str, str] | None = None,
 ) -> HomeConfig:
-    """Resolve FM_HOME and FM_ROOT_OVERRIDE from CLI flags and environment."""
+    """Resolve FM_HOME, FM_ROOT_OVERRIDE, and FM_DATA_OVERRIDE from flags/env."""
     environ = os.environ if env is None else env
     raw_home = home_opt or environ.get(FM_HOME_ENV)
     home_help = (

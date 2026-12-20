@@ -5,7 +5,7 @@ description: "Visualize Firstmate projects and tasks in a Kanban TUI or compact 
 
 # bearings-axi
 
-Use `bearings-axi` from the shell to inspect a Firstmate fleet's Kanban board, read full task details, list registered projects, or record captain decisions safely through Firstmate's own scripts.
+Use `bearings-axi` from the shell to inspect a Firstmate fleet's Kanban board, read full task details, list registered projects or recurring jobs, or record captain decisions safely through Firstmate's own scripts.
 
 ## Readiness
 
@@ -23,13 +23,13 @@ bearings-axi board
 ## Non-interactive commands
 
 ```sh
-bearings-axi board [--home PATH] [--project NAME] [--column COL] [--owner HOME] [--all-decisions] [--all-landed] [--all-queued] [--json]
-bearings-axi show <task-id> [--full] [--home PATH]
-bearings-axi decide <task-id> --answer TEXT [--label TEXT] [--release] [--home PATH]
-bearings-axi defer <task-id> --until YYYY-MM-DD [--reason TEXT] [--home PATH]
-bearings-axi projects [--home PATH]
-bearings-axi recurring [--home PATH]
-bearings-axi doctor [--home PATH]
+bearings-axi board [--home PATH] [--fm-root PATH] [--project NAME] [--column COL] [--owner HOME] [--all-decisions] [--all-landed] [--all-queued] [--timeout SECONDS] [--json]
+bearings-axi show <task-id> [--full] [--home PATH] [--fm-root PATH] [--timeout SECONDS]
+bearings-axi decide <task-id> --answer TEXT [--label TEXT] [--release] [--home PATH] [--fm-root PATH] [--timeout SECONDS]
+bearings-axi defer <task-id> --until YYYY-MM-DD [--reason TEXT] [--home PATH] [--fm-root PATH] [--timeout SECONDS]
+bearings-axi projects [--home PATH] [--fm-root PATH] [--timeout SECONDS]
+bearings-axi recurring [--home PATH] [--fm-root PATH]
+bearings-axi doctor [--home PATH] [--fm-root PATH] [--timeout SECONDS]
 ```
 
 ## Non-interference contract
