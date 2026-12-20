@@ -737,3 +737,143 @@ notes = "Syncs local mirrors."
     asyncio.run(_run())
     # Strictly read-only: opening Recurring view never invokes firstmate scripts
     assert stub_home.read_calls() == []
+
+
+def test_tui_unified_answer_releases_in_flight_work_and_closes_decision_only(
+    stub_home: StubHome,
+) -> None:
+    """Regression: answering an in-flight/live work item releases it; decision-only closes it."""
+    # Case 1: in_flight work item (tp2604-infra-dev) -> Answer & Resume Work -> release mode
+    snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = [
+        {
+            "id": "tp2604-infra-dev",
+            "title": "TP-2604: Provision dev infrastructure",
+            "question": "Approve dev cluster sizing?",
+            "hold_bucket": "live",
+        }
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(snap),
+        task_detail_fixture="real_task_show_tp2604.toon",
+        open_hold_ids=["tp2604-infra-dev"],
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run_in_flight() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            for _ in range(30):
+                btn = app.screen.query_one("#btn-answer", Button)
+                if not btn.disabled:
+                    break
+                await pilot.pause(0.05)
+
+            # Only one Answer button exists (no separate #btn-release)
+            action_ids = [b.id for b in app.screen.query("#card-actions Button")]
+            assert "btn-release" not in action_ids
+            assert "btn-answer" in action_ids
+            assert "btn-defer" in action_ids
+            assert "btn-close" in action_ids
+
+            btn = app.screen.query_one("#btn-answer", Button)
+            assert "Resume Work" in str(btn.label)
+
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen._mode == "release"
+            ta = app.screen.query_one("#decision-textarea", TextArea)
+            ta.load_text("Approved for dev rollout")
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await _wait_for_board(app, pilot)
+
+    asyncio.run(_run_in_flight())
+
+    in_flight_calls = [
+        c
+        for c in stub_home.read_calls()
+        if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "answers"
+    ]
+    assert len(in_flight_calls) == 1
+    assert in_flight_calls[0]["stdin"] == "tp2604-infra-dev\tApproved for dev rollout\t\trelease\n"
+
+    # Case 2: open task with state/<id>.meta live worker record -> also releases
+    stub_home.clear_calls()
+    meta_file = stub_home.root / "state" / "call-design-1.meta"
+    meta_file.parent.mkdir(parents=True, exist_ok=True)
+    meta_file.write_text("worker=live\n", encoding="utf-8")
+    stub_home.configure(
+        snapshot_raw=None,
+        snapshot_fixture="active_fleet.json",
+        task_detail_fixture="task_detail_call.toon",
+        open_hold_ids=["call-design-1"],
+    )
+
+    async def _run_meta_worker() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+            assert "Resume Work" in str(app.screen.query_one("#btn-answer", Button).label)
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen._mode == "release"
+            app.screen.query_one("#decision-textarea", TextArea).load_text("Continue build")
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await _wait_for_board(app, pilot)
+
+    asyncio.run(_run_meta_worker())
+    meta_calls = [
+        c
+        for c in stub_home.read_calls()
+        if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "answers"
+    ]
+    assert len(meta_calls) == 1
+    assert meta_calls[0]["stdin"] == "call-design-1\tContinue build\t\trelease\n"
+
+    # Case 3: decision-only task (no .meta, state=open) -> Answer & Close -> done mode
+    meta_file.unlink()
+    stub_home.clear_calls()
+
+    async def _run_decision_only() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+            assert "Close" in str(app.screen.query_one("#btn-answer", Button).label)
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen._mode == "answer"
+            app.screen.query_one("#decision-textarea", TextArea).load_text("Option A: Textual")
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await _wait_for_board(app, pilot)
+
+    asyncio.run(_run_decision_only())
+    close_calls = [
+        c
+        for c in stub_home.read_calls()
+        if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "answers"
+    ]
+    assert len(close_calls) == 1
+    assert close_calls[0]["stdin"] == "call-design-1\tOption A: Textual\t\tdone\n"

@@ -12,7 +12,7 @@ Terminal Kanban TUI and AXI-compliant CLI for visualizing [Firstmate](https://gi
   3. **Charted Next** (`gates` with `WARNING` / `NEEDS REPAIR` items pinned at top)
   4. **Recently Landed** (`landed` completions across homes)
 - **Adaptive CLI / TUI:** Bare `bearings-axi` launches the interactive Textual TUI on a TTY and prints a compact TOON board when piped or non-TTY. `bearings-axi board` always prints TOON; `bearings-axi tui` always opens the TUI (exit `2` when not a TTY).
-- **Safe Decision Routing:** Records captain answers (`Answer`, `Answer & Release`), deferrals (`Defer --until YYYY-MM-DD`), and optional reconcile requests (`Request Reconcile` when `bearings-tui` is bound) exclusively through `bin/fm-captain-hold.sh`.
+- **Safe Decision Routing:** Records captain answers (automatically releasing live or `in_flight` work items so work resumes, and closing decision-only tasks), deferrals (`Defer --until YYYY-MM-DD`), and optional reconcile requests (`Request Reconcile` when `bearings-tui` is bound) exclusively through `bin/fm-captain-hold.sh`.
 - **Non-Interference Guarantee:** Never acquires `state/.lock`, never touches `state/.wake-queue`, watchers, worker inboxes, or `data/backlog.md`. Single-flight background auto-refresh (default 60s, `--refresh 0` to disable, min 15s) retains the last-good board on refresh failure and cleans up subprocess groups on timeout or exit.
 
 ## Install
@@ -72,8 +72,7 @@ bearings-axi recurring
 | `q` | Quit |
 
 Inside a card detail modal (for open `(main)` Captain's Call cards):
-- `a`: Answer (close)
-- `r`: Answer & Release
+- `a`: Answer (resumes work for live/`in_flight` tasks; closes decision-only tasks)
 - `d`: Defer (`--until YYYY-MM-DD`)
 - `c`: Request Reconcile (enabled when `bearings-tui` is bound)
 - `v`: Preview linked scout report (read-only)

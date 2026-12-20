@@ -29,6 +29,7 @@ from ..firstmate import (
     check_hold_open,
     fetch_task_detail,
     read_scout_report,
+    should_release_on_answer,
     submit_answer,
     submit_defer,
     submit_reconcile,
@@ -149,7 +150,7 @@ class ScoutReportModal(ModalScreen[None]):
 
 
 class DecisionModal(ModalScreen[DecisionResult | None]):
-    """Modal form for Answer, Answer & Release, Defer (--until), or Request Reconcile."""
+    """Modal form for Answer (Close or Resume Work), Defer (--until), or Request Reconcile."""
 
     BINDINGS = [
         Binding("escape", "cancel", "Cancel"),
@@ -212,17 +213,25 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
 
     def compose(self) -> ComposeResult:
         titles = {
-            "answer": f"Answer (Close): {self._task_id}",
-            "release": f"Answer & Release: {self._task_id}",
+            "answer": f"Answer & Close: {self._task_id}",
+            "release": f"Answer & Resume Work: {self._task_id}",
             "defer": f"Defer (--until): {self._task_id}",
             "reconcile": f"Request Reconcile: {self._task_id}",
         }
         with Vertical(id="decision-dialog"):
             yield Static(f"[bold]{titles[self._mode]}[/bold]")
             if self._mode in ("answer", "release"):
+                consequence = (
+                    "This task has live work; submitting releases the hold so work resumes."
+                    if self._mode == "release"
+                    else (
+                        "This is a decision-only task; submitting records your answer "
+                        "and closes it."
+                    )
+                )
                 yield Static(
-                    "Enter full decision words (bare option letters without text are rejected "
-                    "when hold-answer-words is enabled).",
+                    f"{consequence} Enter full decision words (bare option letters without text "
+                    "are rejected when hold-answer-words is enabled).",
                     id="decision-note",
                 )
                 yield Label("Decision:")
@@ -337,7 +346,6 @@ class CardDetailModal(ModalScreen[bool]):
         Binding("left", "prev_button", "Prev Button", show=False),
         Binding("right", "next_button", "Next Button", show=False),
         Binding("a", "open_answer", "Answer"),
-        Binding("r", "open_release", "Release"),
         Binding("d", "open_defer", "Defer"),
         Binding("c", "open_reconcile", "Reconcile"),
         Binding("v", "preview_report", "Report"),
@@ -423,6 +431,7 @@ class CardDetailModal(ModalScreen[bool]):
         self._tracker = tracker
         self._detail: TaskDetail | None = None
         self._can_decide = False
+        self._release_on_answer = False
         self._reconcile_bound = False
         self._changed = False
 
@@ -464,7 +473,6 @@ class CardDetailModal(ModalScreen[bool]):
             with Horizontal(id="card-actions"):
                 if self._is_decision_card():
                     yield Button("Answer [a]", id="btn-answer", variant="primary", disabled=True)
-                    yield Button("Answer & Release [r]", id="btn-release", disabled=True)
                     yield Button("Defer [d]", id="btn-defer", disabled=True)
                     yield Button("Request Reconcile [c]", id="btn-reconcile", disabled=True)
                 if c.report_path:
@@ -542,8 +550,16 @@ class CardDetailModal(ModalScreen[bool]):
                     self._config, RECONCILE_SOURCE_ID, tracker=self._tracker
                 )
 
+        release_on_answer = should_release_on_answer(self._config, c.id, detail)
+
         self.app.call_from_thread(
-            self._apply_live_detail, detail, notice, notice_is_error, can_decide, reconcile_bound
+            self._apply_live_detail,
+            detail,
+            notice,
+            notice_is_error,
+            can_decide,
+            release_on_answer,
+            reconcile_bound,
         )
 
     def _format_live_detail(self, detail: TaskDetail) -> str:
@@ -590,10 +606,12 @@ class CardDetailModal(ModalScreen[bool]):
         notice: str,
         notice_is_error: bool,
         can_decide: bool,
+        release_on_answer: bool,
         reconcile_bound: bool,
     ) -> None:
         self._detail = detail
         self._can_decide = can_decide
+        self._release_on_answer = release_on_answer
         self._reconcile_bound = reconcile_bound
 
         notice_widget = self.query_one("#card-notice", Static)
@@ -617,7 +635,11 @@ class CardDetailModal(ModalScreen[bool]):
             self.query_one("#card-body", Static).update(self._render_snapshot_fallback())
 
         if self._is_decision_card():
-            for bid in ("#btn-answer", "#btn-release", "#btn-defer"):
+            answer_btn = self.query_one("#btn-answer", Button)
+            answer_btn.label = (
+                "Answer & Resume Work [a]" if release_on_answer else "Answer & Close [a]"
+            )
+            for bid in ("#btn-answer", "#btn-defer"):
                 btn = self.query_one(bid, Button)
                 btn.display = can_decide
                 btn.disabled = not can_decide
@@ -673,9 +695,7 @@ class CardDetailModal(ModalScreen[bool]):
         if bid == "btn-close":
             self.dismiss(self._changed)
         elif bid == "btn-answer":
-            self._open_decision_modal("answer")
-        elif bid == "btn-release":
-            self._open_decision_modal("release")
+            self._open_decision_modal("release" if self._release_on_answer else "answer")
         elif bid == "btn-defer":
             self._open_decision_modal("defer")
         elif bid == "btn-reconcile":
@@ -705,10 +725,7 @@ class CardDetailModal(ModalScreen[bool]):
         _move_button_focus(self, "card-actions", 1)
 
     def action_open_answer(self) -> None:
-        self._open_decision_modal("answer")
-
-    def action_open_release(self) -> None:
-        self._open_decision_modal("release")
+        self._open_decision_modal("release" if self._release_on_answer else "answer")
 
     def action_open_defer(self) -> None:
         self._open_decision_modal("defer")

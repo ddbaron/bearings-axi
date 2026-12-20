@@ -554,6 +554,29 @@ def validate_defer_date(until: str) -> str:
     return cleaned
 
 
+def should_release_on_answer(
+    config: HomeConfig,
+    task_id: str,
+    detail: TaskDetail | None = None,
+) -> bool:
+    """Return True when answering a held task should release it so live work resumes.
+
+    A task with an active worker (`state/<id>.meta`) or backlog state `in_flight`
+    is a live work item and must be released rather than closed. Decision-only
+    tasks without live work close on answer.
+    """
+    if detail is not None and detail.state.strip().lower() == "in_flight":
+        return True
+    if _TASK_ID_RE.match(task_id):
+        meta_path = config.fm_home / "state" / f"{task_id}.meta"
+        try:
+            if meta_path.is_file():
+                return True
+        except OSError:
+            return False
+    return False
+
+
 def submit_answer(
     config: HomeConfig,
     task_id: str,

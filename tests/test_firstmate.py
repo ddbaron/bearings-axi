@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from bearings_axi.contracts import CliError, ExitCode
+from bearings_axi.contracts import CliError, ExitCode, TaskDetail
 from bearings_axi.firstmate import (
     check_binding,
     check_hold_open,
@@ -17,6 +17,7 @@ from bearings_axi.firstmate import (
     fetch_task_metadata,
     read_scout_report,
     resolve_home,
+    should_release_on_answer,
     submit_answer,
     submit_defer,
     submit_reconcile,
@@ -251,3 +252,43 @@ def test_fetch_task_metadata_batched_list_and_sentinel_normalization(stub_home: 
     # Non-zero exit degrades gracefully to empty dict
     stub_home.configure(tasks_rc=1)
     assert fetch_task_metadata(config) == {}
+
+
+def test_should_release_on_answer_rules(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    def _make_detail(task_id: str, state: str) -> TaskDetail:
+        return TaskDetail(
+            id=task_id,
+            title=task_id,
+            state=state,
+            blocked=False,
+            blocked_by="",
+            held=True,
+            hold_reason="Need answer",
+            hold_kind="captain",
+            hold_until="",
+            kind="ship",
+            repo="bearings-axi",
+            priority="",
+            created="2026-12-20",
+            closed="",
+            deps=(),
+            links=(),
+            body="",
+        )
+
+    # Decision-only open task with no state/<id>.meta -> False (close)
+    open_detail = _make_detail("call-design-1", "open")
+    assert should_release_on_answer(config, "call-design-1", open_detail) is False
+
+    # Backlog state in_flight -> True (release)
+    in_flight_detail = _make_detail("tp2604-infra-dev", "in_flight")
+    assert should_release_on_answer(config, "tp2604-infra-dev", in_flight_detail) is True
+
+    # Presence of state/<id>.meta -> True (release) even when detail is open or missing
+    meta_file = stub_home.root / "state" / "bearings-axi-v1.meta"
+    meta_file.parent.mkdir(parents=True, exist_ok=True)
+    meta_file.write_text("worker=active\n", encoding="utf-8")
+    assert should_release_on_answer(config, "bearings-axi-v1", open_detail) is True
+    assert should_release_on_answer(config, "bearings-axi-v1", None) is True
