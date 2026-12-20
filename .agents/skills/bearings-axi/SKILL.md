@@ -28,12 +28,13 @@ bearings-axi show <task-id> [--full] [--home PATH]
 bearings-axi decide <task-id> --answer TEXT [--label TEXT] [--release] [--home PATH]
 bearings-axi defer <task-id> --until YYYY-MM-DD [--reason TEXT] [--home PATH]
 bearings-axi projects [--home PATH]
+bearings-axi recurring [--home PATH]
 bearings-axi doctor [--home PATH]
 ```
 
 ## Non-interference contract
 
-- Reads go strictly through `fm-bearings-snapshot.sh --json --fields gate-text`, `fm-tasks-axi.sh show <id> --full`, `data/projects.md`, and bounded read-only scout report previews.
+- Reads go strictly through `fm-bearings-snapshot.sh --json --fields gate-text`, `fm-tasks-axi.sh show <id> --full`, batched `fm-tasks-axi.sh list --fields created,closed --limit 1000`, read-only `fm-captain-hold.sh` queries (`open`, `binding`), `data/projects.md`, `state/<id>.meta` existence checks for live-worker detection, `data/recurring.toml` with job activity file mtimes and bounded job report files, and bounded read-only scout report previews.
 - Writes go strictly through `fm-captain-hold.sh` (`answer` / `answers`, `hold --until`, and `reconcile-requests` when `bearings-tui` is bound).
 - Never acquires `state/.lock`, never touches `state/.wake-queue`, watchers, worker inboxes, or `data/backlog.md` directly.
 

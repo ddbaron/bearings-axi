@@ -57,6 +57,19 @@ def test_unknown_flag_and_invalid_usage_exit_2(
     assert "minimum is 15s" in decoded_ref["error"]
 
 
+def test_timeout_rejects_nonfinite_and_nonpositive(
+    stub_home: StubHome, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stub_home.clear_calls()
+    for raw in ("0", "-1", "nan", "inf", "1e309"):
+        rc = cli_main(["board", "--home", str(stub_home.root), "--timeout", raw])
+        assert rc == 2
+        decoded = toon_format.decode(capsys.readouterr().out)
+        assert "Invalid --timeout value" in decoded["error"]
+        assert isinstance(decoded["help"], list)
+    assert stub_home.read_calls() == []
+
+
 def test_adaptive_bare_command_non_tty_prints_toon(
     stub_home: StubHome,
     monkeypatch: pytest.MonkeyPatch,

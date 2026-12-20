@@ -1,0 +1,131 @@
+"""Headless Textual tests for the decision modal."""
+
+from __future__ import annotations
+
+import asyncio
+
+from textual.containers import Vertical
+from textual.widgets import Button, Input, Static
+
+from bearings_axi.firstmate import resolve_home
+from bearings_axi.tui.app import BearingsApp
+from bearings_axi.tui.layout import decision_modal_min_size
+from bearings_axi.tui.modals import CardDetailModal, DecisionModal
+
+from .conftest import StubHome
+from .tui_helpers import wait_for_board
+
+
+def test_tui_defer_and_reconcile_flows(stub_home: StubHome) -> None:
+    stub_home.configure(reconcile_bound=True)
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-defer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+
+            # Defer flow
+            await pilot.press("d")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            app.screen.query_one("#defer-until", Input).value = "2026-12-31"
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await wait_for_board(app, pilot)
+
+            # Re-open and test Reconcile flow
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-reconcile", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+            await pilot.press("c")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            app.screen.query_one("#reconcile-note", Input).value = "Re-check PR"
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await wait_for_board(app, pilot)
+
+            calls = stub_home.read_calls()
+            defer_calls = [
+                c for c in calls if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "hold"
+            ]
+            rec_calls = [
+                c
+                for c in calls
+                if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "reconcile-requests"
+            ]
+            assert len(defer_calls) == 1
+            assert "--until" in defer_calls[0]["argv"]
+            assert len(rec_calls) == 1
+            assert "Re-check PR" in str(rec_calls[0]["stdin"])
+
+    asyncio.run(_run())
+
+
+def test_tui_small_terminal_decision_modal_and_resize_recovery(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+    need_w, need_h = decision_modal_min_size()
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 28)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            dialog = app.screen.query_one("#decision-dialog", Vertical)
+            notice = app.screen.query_one("#modal-too-small", Static)
+            assert dialog.display is False
+            assert notice.display is True
+            assert f"need {need_w}x{need_h}, have 140x28" in str(notice.render())
+            assert "press q to close" in str(notice.render())
+
+            await pilot.resize_terminal(need_w, need_h)
+            await pilot.pause(0.05)
+            assert dialog.display is True
+            assert notice.display is False
+
+            await pilot.resize_terminal(need_w - 1, need_h - 1)
+            await pilot.pause(0.05)
+            assert dialog.display is False
+            assert notice.display is True
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, DecisionModal)
+
+    asyncio.run(_run())
+
+
+def test_tui_decision_modal_title_escapes_markup(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            app.push_screen(DecisionModal(config, "task[/] [bold]id", "reconcile"))
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            title = list(app.screen.query("#decision-dialog Static"))[0]
+            assert "Request Reconcile: task[/] [bold]id" in str(title.render())
+
+    asyncio.run(_run())

@@ -174,9 +174,9 @@ class FleetStatusBar(Static):
             self.update(state)
             return
 
-        parts: list[str] = [f"[bold]{board.home}[/bold]"]
+        parts: list[str] = [f"[bold]{_escape(board.home)}[/bold]"]
         if board.generated:
-            parts.append(f"at {board.generated}")
+            parts.append(f"at {_escape(board.generated)}")
 
         if board.proven_clear:
             parts.append("[green]coverage: clear[/green]")
@@ -184,7 +184,9 @@ class FleetStatusBar(Static):
             parts.append(f"coverage: {board.contributions_checked}/{board.contributions_known}")
 
         if board.secondmates:
-            mate_str = ", ".join(f"{m.id}:{m.freshness}" for m in board.secondmates[:4])
+            mate_str = ", ".join(
+                f"{_escape(m.id)}:{_escape(m.freshness)}" for m in board.secondmates[:4]
+            )
             parts.append(f"mates: {mate_str}")
 
         if board.omitted:
@@ -192,11 +194,11 @@ class FleetStatusBar(Static):
 
         filters: list[str] = []
         if project_filter:
-            filters.append(f"project={project_filter}")
+            filters.append(f"project={_escape(project_filter)}")
         if owner_filter:
-            filters.append(f"home={owner_filter}")
+            filters.append(f"home={_escape(owner_filter)}")
         if query_filter:
-            filters.append(f"/{query_filter}")
+            filters.append(f"/{_escape(query_filter)}")
         if all_decisions:
             filters.append("all-decisions")
         if filters:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 import sys
 from collections.abc import Callable
@@ -43,9 +44,9 @@ def _parse_timeout(raw: str | None) -> float:
             f"Invalid --timeout value {raw!r}: expected a positive number of seconds.",
             ["bearings-axi board --timeout 30"],
         ) from exc
-    if value <= 0:
+    if not math.isfinite(value) or value <= 0:
         raise usage_error(
-            f"Invalid --timeout value {raw!r}: must be greater than 0.",
+            f"Invalid --timeout value {raw!r}: must be a finite number greater than 0.",
             ["bearings-axi board --timeout 30"],
         )
     return value

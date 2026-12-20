@@ -1,0 +1,164 @@
+"""Headless Textual tests for the bearings-axi board, refresh, and status bar."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+from textual.containers import Vertical
+from textual.widgets import Input, Static
+
+from bearings_axi.firstmate import resolve_home
+from bearings_axi.tui.app import BearingsApp
+from bearings_axi.tui.layout import board_min_size
+from bearings_axi.tui.widgets import FleetStatusBar, KanbanColumn
+
+from .conftest import FIXTURES_DIR, StubHome
+from .tui_helpers import wait_for_board
+
+
+def test_tui_renders_board_and_warnings(stub_home: StubHome) -> None:
+    stub_home.configure(snapshot_fixture="warnings_fleet.json")
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            charted = app.query_one("#col-charted_next", KanbanColumn)
+            assert len(charted.cards) == 4  # 3 warnings + 1 queued
+            assert charted.cards[0].card.is_warning is True
+            assert charted.cards[-1].card.id == "queued-normal"
+
+    asyncio.run(_run())
+
+
+def test_tui_refresh_failure_retains_last_good_board(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            underway = app.query_one("#col-underway", KanbanColumn)
+            assert len(underway.cards) == 4
+
+            # Simulate away window / snapshot failure on next refresh
+            stub_home.configure(snapshot_rc=1, snapshot_stderr="away window active")
+            await pilot.press("r")
+            await pilot.pause(0.2)
+            while app._refresh_in_flight:
+                await pilot.pause(0.05)
+
+            banner = app.query_one("#error-banner", Static)
+            assert banner.has_class("visible")
+            assert "away window active" in str(banner.render())
+            # Last-good board is retained, never wiped!
+            assert len(app.query_one("#col-underway", KanbanColumn).cards) == 4
+
+    asyncio.run(_run())
+
+
+def test_tui_single_flight_coalesces_overlapping_refreshes(stub_home: StubHome) -> None:
+    stub_home.configure(snapshot_delay=0.25)
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            # Fire 4 extra refreshes while the initial one is in flight
+            await pilot.pause(0.05)
+            for _ in range(4):
+                app.trigger_refresh()
+            await wait_for_board(app, pilot, timeout=4.0)
+            # Wait for coalesced follow-up refresh to finish
+            await pilot.pause(0.35)
+            await wait_for_board(app, pilot, timeout=4.0)
+
+            snap_calls = [
+                c for c in stub_home.read_calls() if c["script"] == "fm-bearings-snapshot.sh"
+            ]
+            # Initial + 1 coalesced follow-up = 2 (never 5 stacked!)
+            assert len(snap_calls) == 2
+
+    asyncio.run(_run())
+
+
+def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+    need_w, need_h = board_min_size()
+
+    async def _run() -> None:
+        # Start below minimum width and height
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(80, 18)) as pilot:
+            await wait_for_board(app, pilot)
+            board_main = app.query_one("#board-main", Vertical)
+            notice = app.query_one("#too-small-view", Static)
+            assert board_main.display is False
+            assert notice.display is True
+            msg = str(notice.render())
+            assert f"need {need_w}x{need_h}, have 80x18" in msg
+            assert "press q to quit" in msg
+
+            # Width ok, height still too small
+            await pilot.resize_terminal(need_w, need_h - 1)
+            await pilot.pause(0.05)
+            assert board_main.display is False
+            assert notice.display is True
+            assert f"have {need_w}x{need_h - 1}" in str(notice.render())
+
+            # Resize to exact minimum -> board returns immediately
+            await pilot.resize_terminal(need_w, need_h)
+            await pilot.pause(0.05)
+            assert board_main.display is True
+            assert notice.display is False
+
+            # Shrink below minimum width -> message returns immediately
+            await pilot.resize_terminal(need_w - 1, need_h)
+            await pilot.pause(0.05)
+            assert board_main.display is False
+            assert notice.display is True
+            assert f"have {need_w - 1}x{need_h}" in str(notice.render())
+
+    asyncio.run(_run())
+
+
+def test_tui_status_bar_escapes_dynamic_markup(stub_home: StubHome) -> None:
+    snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
+    snap["home"] = "fleet[/] [bold]home"
+    snap["generated"] = "2026[/] [red]generated"
+    snap["secondmates"] = [
+        {"id": "mate[/]", "state": "live", "source": "live", "freshness": "live[/]"}
+    ]
+    stub_home.configure(snapshot_raw=json.dumps(snap))
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(
+            config,
+            refresh_seconds=0,
+            initial_project="proj[/] [green]",
+        )
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("H")
+            await pilot.pause(0.05)
+            await pilot.press("H")
+            await pilot.pause(0.05)
+            await pilot.press("slash")
+            await pilot.pause(0.05)
+            inp = app.query_one("#filter-input", Input)
+            inp.value = "[/cyan] [bold]query"
+            await pilot.pause(0.1)
+
+            bar = app.query_one("#fleet-status", FleetStatusBar)
+            status_text = str(bar.render())
+            assert "fleet[/] [bold]home" in status_text
+            assert "2026[/] [red]generated" in status_text
+            assert "mate[/]:live[/]" in status_text
+            assert "project=proj[/] [green]" in status_text
+            assert "home=mate[/]" in status_text
+            assert "/[/cyan] [bold]query" in status_text
+
+    asyncio.run(_run())

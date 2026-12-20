@@ -86,7 +86,7 @@ def load_recurring_jobs(
     try:
         raw_text = toml_path.read_text(encoding="utf-8")
         parsed = tomllib.loads(raw_text)
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
         return RecurringLoadResult(
             jobs=(),
             notice="Could not parse data/recurring.toml; check TOML syntax.",
@@ -118,13 +118,16 @@ def load_recurring_jobs(
         activity_raw = _opt_str(entry.get("activity"))
         last_activity = "-"
         last_epoch: float | None = None
-        resolved_act = resolve_recurring_path(activity_raw, config.fm_home)
+        try:
+            resolved_act = resolve_recurring_path(activity_raw, config.fm_home)
+        except (OSError, RuntimeError, ValueError):
+            resolved_act = None
         if resolved_act is not None:
             try:
                 st = resolved_act.stat()
                 last_epoch = st.st_mtime
                 last_activity = format_relative_mtime(st.st_mtime, now=now)
-            except OSError:
+            except (OSError, ValueError):
                 last_activity = "-"
                 last_epoch = None
 
@@ -159,7 +162,10 @@ def read_recurring_report(
     max_bytes: int = MAX_REPORT_BYTES,
 ) -> tuple[str, bool, str]:
     """Read a recurring job's optional report file read-only with a strict byte cap."""
-    resolved = resolve_recurring_path(report_path, config.fm_home)
+    try:
+        resolved = resolve_recurring_path(report_path, config.fm_home)
+    except (OSError, RuntimeError, ValueError):
+        return "", False, f"Could not read report file: {report_path}"
     if resolved is None:
         return "", False, ""
     if not resolved.is_file():

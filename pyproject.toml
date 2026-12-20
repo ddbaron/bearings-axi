@@ -23,7 +23,7 @@ Repository = "https://github.com/ddbaron/bearings-axi"
 bearings-axi = "bearings_axi._entry:main"
 
 [tool.setuptools]
-packages = ["bearings_axi", "bearings_axi.tui"]
+packages = ["bearings_axi", "bearings_axi.tui", "bearings_axi.tui.modals"]
 
 [tool.setuptools.dynamic]
 version = { attr = "bearings_axi._version.VERSION" }

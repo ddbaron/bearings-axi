@@ -46,6 +46,28 @@ _PROJECTS_LIST_MIN_ROWS = 7  # 2 border + 2 margin + 3 visible rows
 _PROJECTS_BUTTON_ROWS = 3
 _PROJECTS_HEIGHT_RATIO = 0.75
 
+# Decision modal geometry (dialog max-width 92% width, max-height 85% height):
+_DECISION_WIDTH_RATIO = 0.92
+_DECISION_HEIGHT_RATIO = 0.85
+_DECISION_MIN_INNER_X = 54
+_DECISION_TITLE_ROWS = 2
+_DECISION_NOTE_ROWS = 4
+_DECISION_LABEL_ROWS = 2
+_DECISION_TEXTAREA_ROWS = 8
+_DECISION_INPUT_ROWS = 3
+_DECISION_ERROR_ROWS = 1
+_DECISION_MARGIN_ROWS = 4
+_DECISION_BUTTON_ROWS = 3
+
+# Scout report modal geometry (dialog width 90%, height 85%):
+_SCOUT_WIDTH_RATIO = 0.90
+_SCOUT_HEIGHT_RATIO = 0.85
+_SCOUT_MIN_INNER_X = 44
+_SCOUT_TITLE_ROWS = 2
+_SCOUT_SCROLL_MIN_ROWS = 7
+_SCOUT_SCROLL_MARGIN_ROWS = 2
+_SCOUT_BUTTON_ROWS = 3
+
 
 def board_min_size(column_count: int = len(VALID_COLUMNS)) -> tuple[int, int]:
     """Return (min_width, min_height) derived from the Kanban board layout."""
@@ -82,6 +104,38 @@ def projects_modal_min_size() -> tuple[int, int]:
         _PROJECTS_HEADER_ROWS + _PROJECTS_LIST_MIN_ROWS + _PROJECTS_BUTTON_ROWS + _MODAL_CHROME_Y
     )
     min_height = math.ceil(inner_h / _PROJECTS_HEIGHT_RATIO)
+    return (min_width, min_height)
+
+
+def decision_modal_min_size() -> tuple[int, int]:
+    """Return (min_width, min_height) derived from the DecisionModal layout."""
+    min_width = math.ceil((_DECISION_MIN_INNER_X + _MODAL_CHROME_X) / _DECISION_WIDTH_RATIO)
+    inner_h = (
+        _DECISION_TITLE_ROWS
+        + _DECISION_NOTE_ROWS
+        + _DECISION_LABEL_ROWS
+        + _DECISION_TEXTAREA_ROWS
+        + _DECISION_INPUT_ROWS
+        + _DECISION_ERROR_ROWS
+        + _DECISION_MARGIN_ROWS
+        + _DECISION_BUTTON_ROWS
+        + _MODAL_CHROME_Y
+    )
+    min_height = math.ceil(inner_h / _DECISION_HEIGHT_RATIO)
+    return (min_width, min_height)
+
+
+def scout_report_min_size() -> tuple[int, int]:
+    """Return (min_width, min_height) derived from the ScoutReportModal layout."""
+    min_width = math.ceil((_SCOUT_MIN_INNER_X + _MODAL_CHROME_X) / _SCOUT_WIDTH_RATIO)
+    inner_h = (
+        _SCOUT_TITLE_ROWS
+        + _SCOUT_SCROLL_MIN_ROWS
+        + _SCOUT_SCROLL_MARGIN_ROWS
+        + _SCOUT_BUTTON_ROWS
+        + _MODAL_CHROME_Y
+    )
+    min_height = math.ceil(inner_h / _SCOUT_HEIGHT_RATIO)
     return (min_width, min_height)
 
 

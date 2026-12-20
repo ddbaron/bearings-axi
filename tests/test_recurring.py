@@ -166,3 +166,35 @@ def test_read_recurring_report_bounds_and_missing(stub_home: StubHome) -> None:
 
     empty_content, empty_trunc, empty_err = read_recurring_report(config, "")
     assert (empty_content, empty_trunc, empty_err) == ("", False, "")
+
+
+def test_load_recurring_jobs_non_utf8_and_unresolvable_paths(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+    toml_path = stub_home.root / "data" / "recurring.toml"
+
+    toml_path.write_bytes(b"\xff\xfe\x00not utf8")
+    invalid_encoding = load_recurring_jobs(config)
+    assert invalid_encoding.jobs == ()
+    assert "Could not parse data/recurring.toml" in invalid_encoding.notice
+
+    unknown_user = "~definitely-no-such-user-bearings-axi"
+    toml_path.write_text(
+        f"""
+[[job]]
+id = "unresolvable"
+name = "Unresolvable"
+activity = "{unknown_user}/activity.log"
+report = "{unknown_user}/report.md"
+""",
+        encoding="utf-8",
+    )
+    loaded = load_recurring_jobs(config)
+    assert loaded.notice == ""
+    assert len(loaded.jobs) == 1
+    assert loaded.jobs[0].last_activity == "-"
+    assert loaded.jobs[0].last_activity_epoch is None
+
+    content, truncated, err = read_recurring_report(config, f"{unknown_user}/report.md")
+    assert content == ""
+    assert truncated is False
+    assert "Could not read report file" in err
