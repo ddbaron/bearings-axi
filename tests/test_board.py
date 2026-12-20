@@ -11,7 +11,6 @@ from bearings_axi.board import (
     build_board,
     empty_state_message,
     filter_board,
-    project_card_counts,
     sorted_projects_for_board,
 )
 from bearings_axi.contracts import (
@@ -118,8 +117,6 @@ def test_multi_home_and_filters() -> None:
 
     proj_only = filter_board(board, project="alpha-service")
     assert proj_only.counts[COLUMN_UNDERWAY] == 1
-    counts = project_card_counts(board)
-    assert counts["alpha-service"] == 1
 
 
 def test_sorted_projects_by_latest_card_activity_with_real_snapshot_shape() -> None:

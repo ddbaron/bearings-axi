@@ -30,13 +30,36 @@ _MODAL_CHROME_X = 6
 _MODAL_CHROME_Y = 4
 
 # Card detail modal inner minimums (dialog is 90% width x 88% height):
-_DETAIL_MIN_INNER_X = 54
+_DETAIL_MIN_INNER_X = 96
 _DETAIL_WIDTH_RATIO = 0.90
 _DETAIL_TITLE_ROWS = 2
-_DETAIL_META_ROWS = 1
-_DETAIL_SCROLL_MIN_ROWS = 7  # 2 border + 2 pad + 3 visible body lines
+_DETAIL_TITLE_MARGIN_ROWS = 1
+_DETAIL_META_ROWS = 3
+_DETAIL_META_MARGIN_ROWS = 1
+_DETAIL_SCROLL_MIN_ROWS = 9  # 2 border + 2 pad + 2 margin + 3 visible body lines
 _DETAIL_ACTIONS_ROWS = 4  # 3 button rows + 1 margin
 _DETAIL_HEIGHT_RATIO = 0.88
+
+# Recurring detail modal inner minimums (dialog is 90% width x 85% height):
+_RECURRING_DETAIL_MIN_INNER_X = 54
+_RECURRING_DETAIL_WIDTH_RATIO = 0.90
+_RECURRING_DETAIL_TITLE_ROWS = 2
+_RECURRING_DETAIL_TITLE_MARGIN_ROWS = 1
+_RECURRING_DETAIL_META_ROWS = 2
+_RECURRING_DETAIL_META_MARGIN_ROWS = 1
+_RECURRING_DETAIL_SCROLL_MIN_ROWS = 9
+_RECURRING_DETAIL_BUTTON_ROWS = 3
+_RECURRING_DETAIL_HEIGHT_RATIO = 0.85
+
+# Recurring list modal inner minimums (dialog is max-width 94% x 78% height):
+_RECURRING_MODAL_MIN_INNER_X = 44
+_RECURRING_MODAL_WIDTH_RATIO = 0.94
+_RECURRING_MODAL_HEADER_ROWS = 2
+_RECURRING_MODAL_NOTICE_ROWS = 2
+_RECURRING_MODAL_NOTICE_MARGIN_ROWS = 2
+_RECURRING_MODAL_LIST_MIN_ROWS = 7
+_RECURRING_MODAL_BUTTON_ROWS = 3
+_RECURRING_MODAL_HEIGHT_RATIO = 0.78
 
 # Projects modal inner minimums (dialog is max-width 92% x 75% height):
 _PROJECTS_MIN_INNER_X = 44
@@ -88,12 +111,49 @@ def card_detail_min_size() -> tuple[int, int]:
     min_width = math.ceil((_DETAIL_MIN_INNER_X + _MODAL_CHROME_X) / _DETAIL_WIDTH_RATIO)
     inner_h = (
         _DETAIL_TITLE_ROWS
+        + _DETAIL_TITLE_MARGIN_ROWS
         + _DETAIL_META_ROWS
+        + _DETAIL_META_MARGIN_ROWS
         + _DETAIL_SCROLL_MIN_ROWS
         + _DETAIL_ACTIONS_ROWS
         + _MODAL_CHROME_Y
     )
     min_height = math.ceil(inner_h / _DETAIL_HEIGHT_RATIO)
+    return (min_width, min_height)
+
+
+def recurring_detail_min_size() -> tuple[int, int]:
+    """Return (min_width, min_height) derived from the RecurringDetailModal layout."""
+    min_width = math.ceil(
+        (_RECURRING_DETAIL_MIN_INNER_X + _MODAL_CHROME_X) / _RECURRING_DETAIL_WIDTH_RATIO
+    )
+    inner_h = (
+        _RECURRING_DETAIL_TITLE_ROWS
+        + _RECURRING_DETAIL_TITLE_MARGIN_ROWS
+        + _RECURRING_DETAIL_META_ROWS
+        + _RECURRING_DETAIL_META_MARGIN_ROWS
+        + _RECURRING_DETAIL_SCROLL_MIN_ROWS
+        + _RECURRING_DETAIL_BUTTON_ROWS
+        + _MODAL_CHROME_Y
+    )
+    min_height = math.ceil(inner_h / _RECURRING_DETAIL_HEIGHT_RATIO)
+    return (min_width, min_height)
+
+
+def recurring_modal_min_size() -> tuple[int, int]:
+    """Return (min_width, min_height) derived from the RecurringModal layout."""
+    min_width = math.ceil(
+        (_RECURRING_MODAL_MIN_INNER_X + _MODAL_CHROME_X) / _RECURRING_MODAL_WIDTH_RATIO
+    )
+    inner_h = (
+        _RECURRING_MODAL_HEADER_ROWS
+        + _RECURRING_MODAL_NOTICE_ROWS
+        + _RECURRING_MODAL_NOTICE_MARGIN_ROWS
+        + _RECURRING_MODAL_LIST_MIN_ROWS
+        + _RECURRING_MODAL_BUTTON_ROWS
+        + _MODAL_CHROME_Y
+    )
+    min_height = math.ceil(inner_h / _RECURRING_MODAL_HEIGHT_RATIO)
     return (min_width, min_height)
 
 

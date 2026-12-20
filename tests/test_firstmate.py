@@ -179,6 +179,52 @@ def test_reserved_reconcile_and_away_refusal_and_errors(stub_home: StubHome) -> 
     assert "timed out" in exc_to.value.message
 
 
+def test_path_resolution_and_scout_report_read_errors(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(CliError) as exc_home:
+        resolve_home("~definitely-no-such-user-bearings-axi/fm")
+    assert exc_home.value.exit_code == ExitCode.FAILURE
+    assert "Firstmate home" in exc_home.value.message
+    assert exc_home.value.help_lines
+
+    with pytest.raises(CliError) as exc_null:
+        resolve_home("bad\x00home")
+    assert exc_null.value.exit_code == ExitCode.FAILURE
+
+    with pytest.raises(CliError):
+        resolve_home(
+            str(stub_home.root),
+            fm_root_opt="~definitely-no-such-user-bearings-axi/root",
+        )
+    with pytest.raises(CliError):
+        resolve_home(
+            None,
+            env={
+                "FM_HOME": str(stub_home.root),
+                "FM_DATA_OVERRIDE": "~definitely-no-such-user-bearings-axi/data",
+            },
+        )
+
+    config = resolve_home(str(stub_home.root))
+    with pytest.raises(CliError) as exc_report_path:
+        read_scout_report(config, "data/call-design-1/bad\x00.md")
+    assert "Could not resolve scout report" in exc_report_path.value.message
+
+    target = (stub_home.data_dir / "call-design-1" / "report.md").resolve()
+    original_open = Path.open
+
+    def _deny_open(self: Path, *args: object, **kwargs: object):
+        if self == target:
+            raise PermissionError("permission denied")
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", _deny_open)
+    with pytest.raises(CliError) as exc_read:
+        read_scout_report(config, "data/call-design-1/report.md")
+    assert "Could not read scout report" in exc_read.value.message
+
+
 def test_scout_report_bounds_and_traversal_guard(stub_home: StubHome) -> None:
     config = resolve_home(str(stub_home.root))
 

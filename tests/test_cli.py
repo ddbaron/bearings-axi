@@ -57,6 +57,14 @@ def test_unknown_flag_and_invalid_usage_exit_2(
     assert "minimum is 15s" in decoded_ref["error"]
 
 
+def test_unresolvable_home_reports_structured_error(capsys: pytest.CaptureFixture[str]) -> None:
+    rc = cli_main(["board", "--home", "~definitely-no-such-user-bearings-axi/fm"])
+    assert rc == 1
+    decoded = toon_format.decode(capsys.readouterr().out)
+    assert "Firstmate home" in decoded["error"]
+    assert isinstance(decoded["help"], list)
+
+
 def test_timeout_rejects_nonfinite_and_nonpositive(
     stub_home: StubHome, capsys: pytest.CaptureFixture[str]
 ) -> None:

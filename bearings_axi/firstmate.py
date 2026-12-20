@@ -111,6 +111,16 @@ class ProcessTracker:
             _kill_process_group(proc)
 
 
+def _resolve_path(raw: str, label: str, help_lines: tuple[str, ...]) -> Path:
+    try:
+        return Path(raw).expanduser().resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise failure(
+            f"Could not resolve {label} path {raw!r}: {exc}",
+            help_lines,
+        ) from exc
+
+
 def resolve_home(
     home_opt: str | None = None,
     fm_root_opt: str | None = None,
@@ -119,16 +129,17 @@ def resolve_home(
     """Resolve FM_HOME and FM_ROOT_OVERRIDE from CLI flags and environment."""
     environ = os.environ if env is None else env
     raw_home = home_opt or environ.get(FM_HOME_ENV) or environ.get(FM_ROOT_OVERRIDE_ENV)
+    home_help = (
+        "export FM_HOME=/path/to/firstmate",
+        "bearings-axi board --home /path/to/firstmate",
+    )
     if not raw_home:
         raise failure(
             "Firstmate home is not configured (set FM_HOME or pass --home PATH).",
-            [
-                "export FM_HOME=/path/to/firstmate",
-                "bearings-axi board --home /path/to/firstmate",
-            ],
+            home_help,
         )
 
-    fm_home = Path(raw_home).expanduser().resolve()
+    fm_home = _resolve_path(raw_home, "Firstmate home", home_help)
     if not fm_home.is_dir():
         raise failure(
             f"Firstmate home directory does not exist: {fm_home}",
@@ -137,12 +148,19 @@ def resolve_home(
 
     raw_root = fm_root_opt or environ.get(FM_ROOT_OVERRIDE_ENV)
     if raw_root:
-        fm_root = Path(raw_root).expanduser().resolve()
+        fm_root = _resolve_path(
+            raw_root,
+            "Firstmate root",
+            ("bearings-axi doctor", "bearings-axi board --fm-root /path/to/firstmate"),
+        )
     else:
         fm_root = fm_home
 
     raw_data = environ.get(FM_DATA_OVERRIDE_ENV) if home_opt is None else None
-    data_dir = Path(raw_data).expanduser().resolve() if raw_data else (fm_home / "data")
+    if raw_data:
+        data_dir = _resolve_path(raw_data, "Firstmate data", ("bearings-axi doctor",))
+    else:
+        data_dir = fm_home / "data"
     bin_dir = fm_root / "bin"
     return HomeConfig(fm_home=fm_home, fm_root=fm_root, data_dir=data_dir, bin_dir=bin_dir)
 
@@ -784,8 +802,20 @@ def read_scout_report(
     candidate = Path(report_path)
     if not candidate.is_absolute():
         candidate = config.fm_home / candidate
-    resolved = candidate.resolve()
-    allowed_root = config.data_dir.resolve()
+    try:
+        resolved = candidate.resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise failure(
+            f"Could not resolve scout report path {report_path!r}: {exc}",
+            ["bearings-axi board"],
+        ) from exc
+    try:
+        allowed_root = config.data_dir.resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise failure(
+            f"Could not resolve Firstmate data directory: {exc}",
+            ["bearings-axi doctor"],
+        ) from exc
     try:
         resolved.relative_to(allowed_root)
     except ValueError as exc:
@@ -794,13 +824,23 @@ def read_scout_report(
             ["bearings-axi board"],
         ) from exc
 
-    if not resolved.is_file():
+    try:
+        is_file = resolved.is_file()
+    except (OSError, RuntimeError, ValueError):
+        is_file = False
+    if not is_file:
         raise failure(
             f"Scout report file not found: {resolved}",
             ["bearings-axi board"],
         )
-    with resolved.open("rb") as handle:
-        raw = handle.read(max_bytes + 1)
+    try:
+        with resolved.open("rb") as handle:
+            raw = handle.read(max_bytes + 1)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise failure(
+            f"Could not read scout report file {resolved}: {exc}",
+            ["bearings-axi board"],
+        ) from exc
     truncated = len(raw) > max_bytes
     if truncated:
         raw = raw[:max_bytes]

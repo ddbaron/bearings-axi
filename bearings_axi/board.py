@@ -566,16 +566,6 @@ def board_to_document(board: BoardView) -> dict[str, object]:
     return doc
 
 
-def project_card_counts(board: BoardView) -> dict[str, int]:
-    """Count total cards across all four columns grouped by normalized project."""
-    counts: dict[str, int] = {}
-    for col in VALID_COLUMNS:
-        for card in board.columns[col]:
-            if card.project:
-                counts[card.project] = counts.get(card.project, 0) + 1
-    return counts
-
-
 def sorted_projects_for_board(
     projects: Sequence[ProjectEntry],
     board: BoardView | None,

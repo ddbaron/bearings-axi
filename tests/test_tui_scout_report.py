@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from textual.containers import Vertical
+from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Button, Static
 
 from bearings_axi.firstmate import resolve_home
@@ -13,7 +13,7 @@ from bearings_axi.tui.layout import scout_report_min_size
 from bearings_axi.tui.modals import CardDetailModal, ScoutReportModal
 
 from .conftest import StubHome
-from .tui_helpers import wait_for_board
+from .tui_helpers import assert_inside, assert_widget_visible, wait_for_board
 
 
 def test_tui_small_terminal_scout_report_modal_and_resize_recovery(stub_home: StubHome) -> None:
@@ -58,9 +58,19 @@ def test_tui_small_terminal_scout_report_modal_and_resize_recovery(stub_home: St
             )
 
             await pilot.resize_terminal(need_w, need_h)
-            await pilot.pause(0.05)
+            await pilot.pause(0.1)
             assert dialog.display is True
             assert notice.display is False
+            assert_widget_visible(dialog)
+            scroll = app.screen.query_one("#report-scroll", VerticalScroll)
+            assert_widget_visible(scroll)
+            assert scroll.scrollable_content_region.height >= 3
+            close = app.screen.query_one("#close-report", Button)
+            assert_widget_visible(close)
+            assert_inside(dialog, close)
+            header = list(app.screen.query("#report-dialog Static"))[0]
+            assert_widget_visible(header)
+            assert_inside(dialog, header)
 
             await pilot.press("q")
             await pilot.pause(0.1)

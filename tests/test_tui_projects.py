@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from textual.containers import Vertical
-from textual.widgets import Input, ListView, Static
+from textual.widgets import Button, Input, ListView, Static
 
 from bearings_axi.firstmate import resolve_home
 from bearings_axi.tui.app import BearingsApp
@@ -14,7 +14,7 @@ from bearings_axi.tui.modals import ProjectsModal
 from bearings_axi.tui.widgets import KanbanCard, KanbanColumn
 
 from .conftest import StubHome
-from .tui_helpers import wait_for_board
+from .tui_helpers import assert_inside, assert_widget_visible, wait_for_board
 
 
 def test_tui_projects_drawer_and_filter(stub_home: StubHome) -> None:
@@ -166,9 +166,16 @@ def test_tui_small_terminal_projects_modal_and_resize_recovery(stub_home: StubHo
             assert f"need {proj_w}x{proj_h}, have {proj_w - 5}x{proj_h - 3}" in str(notice.render())
 
             await pilot.resize_terminal(proj_w, proj_h)
-            await pilot.pause(0.05)
+            await pilot.pause(0.1)
             assert dialog.display is True
             assert notice.display is False
+            assert_widget_visible(dialog)
+            lv = app.screen.query_one("#projects-list", ListView)
+            assert_widget_visible(lv)
+            assert lv.scrollable_content_region.height >= 3
+            close = app.screen.query_one("#close-projects", Button)
+            assert_widget_visible(close)
+            assert_inside(dialog, close)
 
             await pilot.press("q")
             await pilot.pause(0.1)

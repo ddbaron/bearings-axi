@@ -8,6 +8,7 @@ from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Input, Static
 
 from ..board import build_board, filter_board, sorted_projects_for_board
@@ -53,6 +54,30 @@ class BearingsApp(App[int]):
         Binding("up", "move_up", "Up", show=False),
         Binding("enter", "open_focused_card", "Open Card"),
     ]
+
+    _BOARD_ACTIONS = frozenset(
+        {
+            "quit_app",
+            "refresh_board",
+            "focus_filter",
+            "open_projects",
+            "open_recurring",
+            "cycle_home",
+            "toggle_all_decisions",
+            "move_left",
+            "move_right",
+            "move_down",
+            "move_up",
+            "move_top",
+            "move_bottom",
+            "open_focused_card",
+        }
+    )
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in self._BOARD_ACTIONS and isinstance(self.screen, ModalScreen):
+            return False
+        return True
 
     CSS = """
     #error-banner {

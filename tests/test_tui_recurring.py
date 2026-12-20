@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 
-from textual.widgets import ListView, Static
+from textual.containers import Vertical, VerticalScroll
+from textual.widgets import Button, ListView, Static
 
 from bearings_axi.firstmate import resolve_home
 from bearings_axi.tui.app import BearingsApp
+from bearings_axi.tui.layout import recurring_detail_min_size, recurring_modal_min_size
 from bearings_axi.tui.recurring_modals import RecurringDetailModal, RecurringModal
 
 from .conftest import StubHome
-from .tui_helpers import wait_for_board
+from .tui_helpers import assert_inside, assert_widget_visible, wait_for_board
 
 
 def test_tui_recurring_modal_list_detail_report_and_missing_file(stub_home: StubHome) -> None:
@@ -119,3 +121,91 @@ notes = "Syncs local mirrors."
     asyncio.run(_run())
     # Strictly read-only: opening Recurring view never invokes firstmate scripts
     assert stub_home.read_calls() == []
+
+
+def test_tui_small_terminal_recurring_modals_and_resize_recovery(stub_home: StubHome) -> None:
+    (stub_home.root / "data" / "recurring.toml").write_text(
+        """
+[[job]]
+id = "job-1"
+name = "Job One"
+schedule = "Daily"
+runner = "launchd"
+source = "com.example.job"
+notes = "Notes line"
+""",
+        encoding="utf-8",
+    )
+    config = resolve_home(str(stub_home.root))
+    modal_w, modal_h = recurring_modal_min_size()
+    detail_w, detail_h = recurring_detail_min_size()
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("R")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, RecurringModal)
+            dialog = app.screen.query_one("#recurring-dialog", Vertical)
+            notice = app.screen.query_one("#modal-too-small", Static)
+
+            await pilot.resize_terminal(modal_w - 1, modal_h - 1)
+            await pilot.pause(0.05)
+            assert dialog.display is False
+            assert notice.display is True
+            assert f"need {modal_w}x{modal_h}, have {modal_w - 1}x{modal_h - 1}" in str(
+                notice.render()
+            )
+
+            await pilot.resize_terminal(modal_w, modal_h)
+            await pilot.pause(0.1)
+            assert dialog.display is True
+            assert notice.display is False
+            assert_widget_visible(dialog)
+            lv = app.screen.query_one("#recurring-list", ListView)
+            assert_widget_visible(lv)
+            assert lv.scrollable_content_region.height >= 3
+            close = app.screen.query_one("#close-recurring", Button)
+            assert_widget_visible(close)
+            assert_inside(dialog, close)
+
+            await pilot.resize_terminal(140, 40)
+            await pilot.pause(0.1)
+            await pilot.press("enter")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, RecurringDetailModal)
+            detail_dialog = app.screen.query_one("#recurring-detail-dialog", Vertical)
+            detail_notice = app.screen.query_one("#modal-too-small", Static)
+
+            await pilot.resize_terminal(detail_w - 1, detail_h - 1)
+            await pilot.pause(0.05)
+            assert detail_dialog.display is False
+            assert detail_notice.display is True
+            assert f"need {detail_w}x{detail_h}, have {detail_w - 1}x{detail_h - 1}" in str(
+                detail_notice.render()
+            )
+
+            await pilot.resize_terminal(detail_w, detail_h)
+            await pilot.pause(0.1)
+            assert detail_dialog.display is True
+            assert detail_notice.display is False
+            assert_widget_visible(detail_dialog)
+            title = app.screen.query_one("#recurring-detail-title", Static)
+            assert_widget_visible(title)
+            assert_inside(detail_dialog, title)
+            scroll = app.screen.query_one("#recurring-detail-scroll", VerticalScroll)
+            assert_widget_visible(scroll)
+            assert scroll.scrollable_content_region.height >= 3
+            detail_close = app.screen.query_one("#close-recurring-detail", Button)
+            assert_widget_visible(detail_close)
+            assert_inside(detail_dialog, detail_close)
+
+            await pilot.press("q")
+            await pilot.pause(0.05)
+            assert isinstance(app.screen, RecurringModal)
+            await pilot.press("q")
+            await pilot.pause(0.05)
+            assert not isinstance(app.screen, RecurringModal)
+
+    asyncio.run(_run())

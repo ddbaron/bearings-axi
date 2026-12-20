@@ -17,10 +17,10 @@ from ..recurring import (
     read_recurring_report,
 )
 from .layout import (
-    card_detail_min_size,
     format_too_small_message,
     is_below_min_size,
-    projects_modal_min_size,
+    recurring_detail_min_size,
+    recurring_modal_min_size,
 )
 
 
@@ -141,7 +141,7 @@ class RecurringDetailModal(ModalScreen[None]):
         self._update_size_guard(event.size.width, event.size.height)
 
     def _update_size_guard(self, width: int, height: int) -> None:
-        min_size = card_detail_min_size()
+        min_size = recurring_detail_min_size()
         too_small = is_below_min_size(width, height, min_size)
         dialog = self.query_one("#recurring-detail-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
@@ -258,7 +258,7 @@ class RecurringModal(ModalScreen[None]):
         self._update_size_guard(event.size.width, event.size.height)
 
     def _update_size_guard(self, width: int, height: int) -> None:
-        min_size = projects_modal_min_size()
+        min_size = recurring_modal_min_size()
         too_small = is_below_min_size(width, height, min_size)
         dialog = self.query_one("#recurring-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)

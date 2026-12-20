@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from textual.containers import Vertical
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Input, Static, TextArea
 
 from bearings_axi.firstmate import resolve_home
 from bearings_axi.tui.app import BearingsApp
@@ -13,7 +13,7 @@ from bearings_axi.tui.layout import decision_modal_min_size
 from bearings_axi.tui.modals import CardDetailModal, DecisionModal
 
 from .conftest import StubHome
-from .tui_helpers import wait_for_board
+from .tui_helpers import assert_inside, assert_widget_visible, wait_for_board
 
 
 def test_tui_defer_and_reconcile_flows(stub_home: StubHome) -> None:
@@ -99,9 +99,20 @@ def test_tui_small_terminal_decision_modal_and_resize_recovery(stub_home: StubHo
             assert "press q to close" in str(notice.render())
 
             await pilot.resize_terminal(need_w, need_h)
-            await pilot.pause(0.05)
+            await pilot.pause(0.1)
             assert dialog.display is True
             assert notice.display is False
+            assert_widget_visible(dialog)
+            assert app.screen.query_one("#decision-textarea", TextArea).region.height >= 8
+            for selector in (
+                "#decision-note",
+                "#decision-textarea",
+                "#submit-decision",
+                "#cancel-decision",
+            ):
+                child = app.screen.query_one(selector)
+                assert_widget_visible(child)
+                assert_inside(dialog, child)
 
             await pilot.resize_terminal(need_w - 1, need_h - 1)
             await pilot.pause(0.05)

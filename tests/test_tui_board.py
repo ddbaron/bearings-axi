@@ -14,7 +14,7 @@ from bearings_axi.tui.layout import board_min_size
 from bearings_axi.tui.widgets import FleetStatusBar, KanbanColumn
 
 from .conftest import FIXTURES_DIR, StubHome
-from .tui_helpers import wait_for_board
+from .tui_helpers import assert_widget_visible, wait_for_board
 
 
 def test_tui_renders_board_and_warnings(stub_home: StubHome) -> None:
@@ -110,9 +110,18 @@ def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> No
 
             # Resize to exact minimum -> board returns immediately
             await pilot.resize_terminal(need_w, need_h)
-            await pilot.pause(0.05)
+            await pilot.pause(0.1)
             assert board_main.display is True
             assert notice.display is False
+            assert_widget_visible(board_main)
+            columns = list(app.query(KanbanColumn))
+            assert len(columns) == 4
+            for col in columns:
+                assert_widget_visible(col)
+            underway = app.query_one("#col-underway", KanbanColumn)
+            assert len(underway.cards) >= 1
+            assert_widget_visible(underway.cards[0], min_height=5)
+            assert_widget_visible(app.query_one("#fleet-status", FleetStatusBar))
 
             # Shrink below minimum width -> message returns immediately
             await pilot.resize_terminal(need_w - 1, need_h)

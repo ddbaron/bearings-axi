@@ -14,7 +14,7 @@ from bearings_axi.tui.layout import card_detail_min_size
 from bearings_axi.tui.modals import CardDetailModal, DecisionModal, ScoutReportModal
 
 from .conftest import FIXTURES_DIR, StubHome
-from .tui_helpers import wait_for_board
+from .tui_helpers import assert_inside, assert_widget_visible, wait_for_board
 
 
 def test_tui_open_card_preview_report_and_submit_answer(stub_home: StubHome) -> None:
@@ -91,7 +91,7 @@ def test_tui_card_detail_real_show_output_full_title_and_vim_motions(stub_home: 
 
     async def _run() -> None:
         app = BearingsApp(config, refresh_seconds=0)
-        async with app.run_test(size=(100, 28)) as pilot:
+        async with app.run_test(size=(120, 32)) as pilot:
             await wait_for_board(app, pilot)
             await pilot.press("enter")
             await pilot.pause(0.2)
@@ -278,6 +278,10 @@ def test_tui_small_terminal_card_detail_modal_and_resize_recovery(stub_home: Stu
             await pilot.press("enter")
             await pilot.pause(0.15)
             assert isinstance(app.screen, CardDetailModal)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
             dialog = app.screen.query_one("#card-dialog", Vertical)
             notice = app.screen.query_one("#modal-too-small", Static)
             assert dialog.display is True
@@ -291,9 +295,25 @@ def test_tui_small_terminal_card_detail_modal_and_resize_recovery(stub_home: Stu
             assert "press q to close" in str(notice.render())
 
             await pilot.resize_terminal(det_w, det_h)
-            await pilot.pause(0.05)
+            await pilot.pause(0.1)
             assert dialog.display is True
             assert notice.display is False
+            assert_widget_visible(dialog)
+            scroll = app.screen.query_one("#card-scroll", VerticalScroll)
+            assert_widget_visible(scroll)
+            assert scroll.scrollable_content_region.height >= 3
+            for selector in (
+                "#card-title",
+                "#card-meta",
+                "#btn-answer",
+                "#btn-defer",
+                "#btn-reconcile",
+                "#btn-report",
+                "#btn-close",
+            ):
+                child = app.screen.query_one(selector)
+                assert_widget_visible(child)
+                assert_inside(dialog, child)
 
             await pilot.press("q")
             await pilot.pause(0.1)
