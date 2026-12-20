@@ -412,6 +412,52 @@ def test_tui_live_state_retry_with_r_reloads_detail(stub_home: StubHome) -> None
     asyncio.run(_run())
 
 
+def test_tui_card_detail_retry_works_for_non_decision_card(stub_home: StubHome) -> None:
+    snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = []
+    snap["contributions"]["captain"] = []
+    stub_home.configure(snapshot_raw=json.dumps(snap))
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+            body = app.screen.query_one("#card-body", Static)
+            for _ in range(40):
+                if "State:" in str(body.render()):
+                    break
+                await pilot.pause(0.02)
+            assert "State:" in str(body.render())
+            stub_home.clear_calls()
+
+            await pilot.press("r")
+            await pilot.pause(0.05)
+            for _ in range(60):
+                if any(
+                    call["script"] == "fm-tasks-axi.sh"
+                    and call["argv"][:2] == ["show", "bearings-axi-v1"]
+                    for call in stub_home.read_calls()
+                ):
+                    break
+                await pilot.pause(0.02)
+            assert any(
+                call["script"] == "fm-tasks-axi.sh"
+                and call["argv"][:2] == ["show", "bearings-axi-v1"]
+                for call in stub_home.read_calls()
+            )
+            assert isinstance(app.screen, CardDetailModal)
+            assert "State:" in str(body.render())
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+    asyncio.run(_run())
+
+
 def test_tui_card_detail_real_show_output_full_title_and_vim_motions(stub_home: StubHome) -> None:
     snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
     snap["decisions_open"] = [
