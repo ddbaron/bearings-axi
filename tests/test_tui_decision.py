@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
+import pytest
 from textual.containers import Vertical
 from textual.widgets import Button, Input, Static, TextArea
 
+import bearings_axi.tui.modals.decision as decision_module
 from bearings_axi.firstmate import resolve_home
 from bearings_axi.tui.app import BearingsApp
 from bearings_axi.tui.layout import decision_modal_min_size
@@ -124,6 +127,68 @@ def test_tui_small_terminal_decision_modal_and_resize_recovery(stub_home: StubHo
             await pilot.press("q")
             await pilot.pause(0.1)
             assert not isinstance(app.screen, DecisionModal)
+
+    asyncio.run(_run())
+
+
+def test_tui_decision_submit_runs_off_event_loop(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    started = threading.Event()
+    release = threading.Event()
+    original_submit = decision_module.submit_answer
+
+    def _slow_submit(*args, **kwargs):
+        started.set()
+        release.wait(timeout=2.0)
+        return original_submit(*args, **kwargs)
+
+    monkeypatch.setattr(decision_module, "submit_answer", _slow_submit)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            app.screen.query_one("#decision-textarea", TextArea).load_text("Option A: Textual")
+            started_at = asyncio.get_running_loop().time()
+            try:
+                await pilot.click("#submit-decision")
+                elapsed = asyncio.get_running_loop().time() - started_at
+                assert elapsed < 0.5
+                await pilot.pause(0.05)
+                assert isinstance(app.screen, DecisionModal)
+                assert app.screen.query_one("#submit-decision", Button).disabled
+                for _ in range(40):
+                    if started.is_set():
+                        break
+                    await pilot.pause(0.02)
+                assert started.is_set()
+            finally:
+                release.set()
+            for _ in range(100):
+                if not isinstance(app.screen, DecisionModal):
+                    break
+                await pilot.pause(0.02)
+            assert not isinstance(app.screen, DecisionModal)
+            await pilot.pause(0.2)
+            await wait_for_board(app, pilot)
+            hold_calls = [
+                c
+                for c in stub_home.read_calls()
+                if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "answers"
+            ]
+            assert len(hold_calls) == 1
+            assert "Option A: Textual" in str(hold_calls[0]["stdin"])
 
     asyncio.run(_run())
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from rich.markup import escape as _escape
-from textual import events
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -17,7 +17,7 @@ from ..layout import (
     format_too_small_message,
     is_below_min_size,
 )
-from .helpers import _move_button_focus, _plain_label
+from .helpers import _move_button_focus, _plain_label, _screen_is_attached
 
 
 class DecisionModal(ModalScreen[DecisionResult | None]):
@@ -90,6 +90,7 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
         self._mode = mode  # answer | release | defer | reconcile
         self._existing_reason = existing_reason
         self._tracker = tracker
+        self._submitting = False
 
     def compose(self) -> ComposeResult:
         titles = {
@@ -174,22 +175,48 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
         self.query_one("#decision-error", Static).update(message)
 
     def _submit(self) -> None:
+        if self._submitting:
+            return
+        mode = self._mode
+        answer = label = until = reason = note = ""
+        if mode in ("answer", "release"):
+            answer = self.query_one("#decision-textarea", TextArea).text
+            label = self.query_one("#opt-lbl", Input).value
+        elif mode == "defer":
+            until = self.query_one("#defer-until", Input).value
+            reason = self.query_one("#defer-reason", Input).value
+        else:
+            note = self.query_one("#reconcile-note", Input).value
         self._set_error("")
+        self._submitting = True
+        self.query_one("#submit-decision", Button).disabled = True
+        self._run_submit(mode, answer, label, until, reason, note)
+
+    @work(thread=True, exclusive=True)
+    def _run_submit(
+        self,
+        mode: str,
+        answer: str,
+        label: str,
+        until: str,
+        reason: str,
+        note: str,
+    ) -> None:
+        if not _screen_is_attached(self):
+            return
+        result: DecisionResult | None = None
+        error_message = ""
         try:
-            if self._mode in ("answer", "release"):
-                answer = self.query_one("#decision-textarea", TextArea).text
-                label = self.query_one("#opt-lbl", Input).value
+            if mode in ("answer", "release"):
                 result = submit_answer(
                     self._config,
                     self._task_id,
                     answer=answer,
                     label=label,
-                    release=(self._mode == "release"),
+                    release=(mode == "release"),
                     tracker=self._tracker,
                 )
-            elif self._mode == "defer":
-                until = self.query_one("#defer-until", Input).value
-                reason = self.query_one("#defer-reason", Input).value
+            elif mode == "defer":
                 result = submit_defer(
                     self._config,
                     self._task_id,
@@ -198,7 +225,6 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
                     tracker=self._tracker,
                 )
             else:
-                note = self.query_one("#reconcile-note", Input).value
                 result = submit_reconcile(
                     self._config,
                     self._task_id,
@@ -206,7 +232,25 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
                     tracker=self._tracker,
                 )
         except CliError as exc:
-            self._set_error(exc.message)
+            error_message = exc.message
+        if not _screen_is_attached(self):
+            return
+        try:
+            app = self.app
+        except Exception:
+            return
+        try:
+            app.call_from_thread(self._apply_submit_result, result, error_message)
+        except RuntimeError:
+            return
+
+    def _apply_submit_result(self, result: DecisionResult | None, error_message: str) -> None:
+        if not _screen_is_attached(self):
+            return
+        self._submitting = False
+        self.query_one("#submit-decision", Button).disabled = False
+        if error_message:
+            self._set_error(error_message)
             return
         self.dismiss(result)
 

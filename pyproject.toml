@@ -12,7 +12,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Derek Baron" }]
 dependencies = [
-    "textual>=1.0",
+    "textual>=3.0",
     "toon-format>=1.2,<2",
 ]
 

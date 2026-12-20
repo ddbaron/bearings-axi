@@ -11,6 +11,10 @@ def _plain_label(text: str) -> Content:
     return Content.from_text(text, markup=False)
 
 
+def _screen_is_attached(screen: ModalScreen[object]) -> bool:
+    return not (screen._closing or screen._closed or screen._pruning) and screen.is_attached
+
+
 def _move_button_focus(screen: ModalScreen[object], container_id: str, delta: int) -> None:
     """Move focus between visible, enabled Button widgets inside container_id."""
     buttons = [

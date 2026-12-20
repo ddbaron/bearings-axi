@@ -36,7 +36,13 @@ from ..layout import (
     is_below_min_size,
 )
 from .decision import DecisionModal
-from .helpers import _format_card_header, _is_missing_task_error, _move_button_focus, _plain_label
+from .helpers import (
+    _format_card_header,
+    _is_missing_task_error,
+    _move_button_focus,
+    _plain_label,
+    _screen_is_attached,
+)
 from .scout_report import ScoutReportModal
 
 
@@ -242,7 +248,7 @@ class CardDetailModal(ModalScreen[bool]):
         return "\n".join(lines) if lines else c.summary
 
     def _is_screen_attached(self) -> bool:
-        return not (self._closing or self._closed or self._pruning) and self.is_attached
+        return _screen_is_attached(self)
 
     @work(thread=True, exclusive=True)
     def _load_live_detail(self) -> None:
