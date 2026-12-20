@@ -19,10 +19,13 @@ from bearings_axi.contracts import (
     COLUMN_CHARTED_NEXT,
     COLUMN_LANDED,
     COLUMN_UNDERWAY,
+    ProjectBoardSummary,
+    ProjectEntry,
 )
 from bearings_axi.firstmate import _parse_task_list_output
 from bearings_axi.output import encode_document
 from bearings_axi.projects import parse_projects_text
+from bearings_axi.tui.modals import format_project_row
 
 from .conftest import load_fixture_json
 
@@ -157,24 +160,28 @@ def test_sorted_projects_by_latest_card_activity_with_real_snapshot_shape() -> N
     assert landed_by_id["landed-beta-1"].activity_at == "2026-12-17"
 
     ordered = sorted_projects_for_board(projects, board)
-    # 2026-12-20 tie breaks alphabetically: alpha-service, bearings-axi, manual-pr-repo
-    # then 2026-12-19 (local-lab), 2026-12-18 (beta-cli), then 0-card projects (legacy-proj)
-    assert [p.name for p, _, _ in ordered] == [
+    # Ranked by most urgent Kanban tier:
+    # 1) call: alpha-service (2026-12-20), beta-cli (2026-12-18)
+    # 2) underway: bearings-axi (2026-12-20)
+    # 3) next: local-lab (2026-12-19)
+    # 4) landed: manual-pr-repo (2026-12-20)
+    # 5) no cards: legacy-proj
+    assert [s.project.name for s in ordered] == [
         "alpha-service",
-        "bearings-axi",
-        "manual-pr-repo",
-        "local-lab",
         "beta-cli",
+        "bearings-axi",
+        "local-lab",
+        "manual-pr-repo",
         "legacy-proj",
     ]
-    by_name = {p.name: (cnt, ts) for p, cnt, ts in ordered}
+    by_name = {s.project.name: (s.tier, s.total, s.breakdown, s.latest_activity) for s in ordered}
     assert by_name == {
-        "alpha-service": (3, "2026-12-20"),
-        "bearings-axi": (1, "2026-12-20"),
-        "manual-pr-repo": (1, "2026-12-20"),
-        "local-lab": (1, "2026-12-19"),
-        "beta-cli": (3, "2026-12-18"),
-        "legacy-proj": (0, None),
+        "alpha-service": (1, 3, "1 call · 1 underway · 1 next", "2026-12-20"),
+        "beta-cli": (1, 3, "2 call · 1 landed", "2026-12-18"),
+        "bearings-axi": (2, 1, "1 underway", "2026-12-20"),
+        "local-lab": (3, 1, "1 next", "2026-12-19"),
+        "manual-pr-repo": (4, 1, "1 landed", "2026-12-20"),
+        "legacy-proj": (5, 0, "", None),
     }
     # Project counts equal exact number of assigned board cards across all 4 columns
     assigned_cards = sum(
@@ -183,4 +190,70 @@ def test_sorted_projects_by_latest_card_activity_with_real_snapshot_shape() -> N
         for card in board.columns[col]
         if card.project is not None
     )
-    assert sum(cnt for _, cnt, _ in ordered) == assigned_cards == 9
+    assert sum(s.total for s in ordered) == assigned_cards == 9
+
+
+def test_sorted_projects_within_tier_tiebreak_and_row_truncation() -> None:
+    def _proj(name: str) -> ProjectEntry:
+        return ProjectEntry(
+            name=name,
+            mode="no-mistakes",
+            raw_mode="no-mistakes",
+            yolo=False,
+            branch_prefix="fm/",
+            forge="none",
+            pr="auto",
+            description="",
+        )
+
+    projects = [
+        _proj("zero-z"),
+        _proj("call-undated"),
+        _proj("call-tie-b"),
+        _proj("call-tie-a"),
+        _proj("call-newest"),
+        _proj("zero-a"),
+    ]
+    snap = {
+        "schema": "fm-bearings.v1",
+        "home": "test-home",
+        "generated": "2026-12-20T16:00:00Z",
+        "decisions_open": [
+            {"id": "c-new", "repo": "call-newest", "summary": "New", "created": "2026-12-20"},
+            {"id": "c-tb", "repo": "call-tie-b", "summary": "Tie B", "created": "2026-12-19"},
+            {"id": "c-ta", "repo": "call-tie-a", "summary": "Tie A", "created": "2026-12-19"},
+            {"id": "c-un", "repo": "call-undated", "summary": "Undated"},
+        ],
+        "in_flight": [],
+        "gates": [],
+        "landed": [],
+    }
+    board = build_board(snap, projects)
+    ordered = sorted_projects_for_board(projects, board)
+    assert [s.project.name for s in ordered] == [
+        "call-newest",
+        "call-tie-a",
+        "call-tie-b",
+        "call-undated",
+        "zero-a",
+        "zero-z",
+    ]
+
+    # Narrow terminal truncates breakdown before project name
+    busy = ProjectBoardSummary(
+        project=_proj("tp_reporting_mcp"),
+        call=1,
+        underway=2,
+        next_queued=3,
+        landed=1,
+    )
+    wide = format_project_row(busy, name_width=16, max_width=72)
+    assert wide == "tp_reporting_mcp   1 call · 2 underway · 3 next · 1 landed"
+
+    narrow = format_project_row(busy, name_width=16, max_width=32)
+    assert narrow.startswith("tp_reporting_mcp  ")
+    assert narrow.endswith("…")
+    assert len(narrow) <= 32
+
+    very_narrow = format_project_row(busy, name_width=16, max_width=18)
+    assert very_narrow == "tp_reporting_mcp"

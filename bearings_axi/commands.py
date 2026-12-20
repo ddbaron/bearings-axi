@@ -251,16 +251,16 @@ def cmd_projects(cmd: ParsedCommand) -> int:
     ordered_projects = sorted_projects_for_board(projects, board)
     rows = [
         {
-            "name": p.name,
-            "active_cards": count,
-            "latest_activity": latest_activity or "-",
-            "mode": p.raw_mode,
-            "yolo": p.yolo,
-            "forge": p.forge,
-            "pr": p.pr,
-            "branch": p.branch_prefix,
+            "name": summary.project.name,
+            "status": summary.breakdown or "-",
+            "latest_activity": summary.latest_activity or "-",
+            "mode": summary.project.raw_mode,
+            "yolo": summary.project.yolo,
+            "forge": summary.project.forge,
+            "pr": summary.project.pr,
+            "branch": summary.project.branch_prefix,
         }
-        for p, count, latest_activity in ordered_projects
+        for summary in ordered_projects
     ]
     doc: dict[str, object] = {
         "home": str(config.fm_home),

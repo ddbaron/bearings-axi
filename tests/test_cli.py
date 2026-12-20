@@ -172,22 +172,20 @@ def test_projects_command_sorts_by_latest_activity_with_real_snapshot_shape(
     names = [row["name"] for row in dec["projects"]]
     assert names == [
         "alpha-service",
-        "bearings-axi",
-        "manual-pr-repo",
-        "local-lab",
         "beta-cli",
+        "bearings-axi",
+        "local-lab",
+        "manual-pr-repo",
         "legacy-proj",
     ]
-    by_name = {
-        row["name"]: (row["active_cards"], row["latest_activity"]) for row in dec["projects"]
-    }
+    by_name = {row["name"]: (row["status"], row["latest_activity"]) for row in dec["projects"]}
     assert by_name == {
-        "alpha-service": (3, "2026-12-20"),
-        "bearings-axi": (1, "2026-12-20"),
-        "manual-pr-repo": (1, "2026-12-20"),
-        "local-lab": (1, "2026-12-19"),
-        "beta-cli": (3, "2026-12-18"),
-        "legacy-proj": (0, "-"),
+        "alpha-service": ("1 call · 1 underway · 1 next", "2026-12-20"),
+        "beta-cli": ("2 call · 1 landed", "2026-12-18"),
+        "bearings-axi": ("1 underway", "2026-12-20"),
+        "local-lab": ("1 next", "2026-12-19"),
+        "manual-pr-repo": ("1 landed", "2026-12-20"),
+        "legacy-proj": ("-", "-"),
     }
 
     # Batched: exactly one fm-tasks-axi.sh list call, never per-card show calls

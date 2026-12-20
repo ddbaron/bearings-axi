@@ -131,6 +131,49 @@ class ProjectEntry:
 
 
 @dataclass(frozen=True)
+class ProjectBoardSummary:
+    """Per-project Kanban status breakdown and latest activity for sorting and display."""
+
+    project: ProjectEntry
+    call: int = 0
+    underway: int = 0
+    next_queued: int = 0
+    landed: int = 0
+    latest_activity: str | None = None
+
+    @property
+    def total(self) -> int:
+        return self.call + self.underway + self.next_queued + self.landed
+
+    @property
+    def tier(self) -> int:
+        """Most urgent Kanban tier: 1=call, 2=underway, 3=next, 4=landed, 5=none."""
+        if self.call > 0:
+            return 1
+        if self.underway > 0:
+            return 2
+        if self.next_queued > 0:
+            return 3
+        if self.landed > 0:
+            return 4
+        return 5
+
+    @property
+    def breakdown(self) -> str:
+        """Compact per-status breakdown (omits zero statuses, no em dashes)."""
+        parts: list[str] = []
+        if self.call:
+            parts.append(f"{self.call} call")
+        if self.underway:
+            parts.append(f"{self.underway} underway")
+        if self.next_queued:
+            parts.append(f"{self.next_queued} next")
+        if self.landed:
+            parts.append(f"{self.landed} landed")
+        return " · ".join(parts)
+
+
+@dataclass(frozen=True)
 class Card:
     """A single Kanban card in one of the four Bearings columns."""
 

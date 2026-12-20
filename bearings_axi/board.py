@@ -14,6 +14,7 @@ from .contracts import (
     WARNING_GATE_IDS,
     BoardView,
     Card,
+    ProjectBoardSummary,
     ProjectEntry,
     SecondmateStatus,
     TaskMeta,
@@ -578,39 +579,53 @@ def project_card_counts(board: BoardView) -> dict[str, int]:
 def sorted_projects_for_board(
     projects: Sequence[ProjectEntry],
     board: BoardView | None,
-) -> list[tuple[ProjectEntry, int, str | None]]:
-    """Sort projects by latest card activity (newest first), then cards without timestamps,
-    then projects with no cards last; ties break alphabetically by project name.
+) -> list[ProjectBoardSummary]:
+    """Sort projects by most urgent Kanban tier, then latest card activity, then name.
+
+    Tiers:
+      1) has any Captain's Call card
+      2) else has any Underway card
+      3) else has any Charted Next card
+      4) else only Recently Landed cards
+      5) no cards (alphabetical)
     """
-    counts: dict[str, int] = {}
+    per_col: dict[str, dict[str, int]] = {}
     latest_by_project: dict[str, tuple[float, str]] = {}
     if board is not None:
         for col in VALID_COLUMNS:
             for card in board.columns[col]:
-                if not card.project:
+                if not card.project or card.is_warning:
                     continue
-                counts[card.project] = counts.get(card.project, 0) + 1
+                bucket = per_col.setdefault(card.project, {})
+                bucket[col] = bucket.get(col, 0) + 1
                 epoch = _parse_activity_epoch(card.activity_at)
                 if epoch is not None and card.activity_at:
                     prev = latest_by_project.get(card.project)
                     if prev is None or epoch > prev[0]:
                         latest_by_project[card.project] = (epoch, card.activity_at)
 
-    def _sort_key(proj: ProjectEntry) -> tuple[int, float, str, str]:
-        count = counts.get(proj.name, 0)
-        if count == 0:
-            return (2, 0.0, proj.name.lower(), proj.name)
+    summaries: list[ProjectBoardSummary] = []
+    for proj in projects:
+        bucket = per_col.get(proj.name, {})
         latest = latest_by_project.get(proj.name)
-        if latest is not None:
-            return (0, -latest[0], proj.name.lower(), proj.name)
-        return (1, 0.0, proj.name.lower(), proj.name)
-
-    ordered = sorted(projects, key=_sort_key)
-    return [
-        (
-            proj,
-            counts.get(proj.name, 0),
-            latest_by_project[proj.name][1] if proj.name in latest_by_project else None,
+        summaries.append(
+            ProjectBoardSummary(
+                project=proj,
+                call=bucket.get(COLUMN_CAPTAINS_CALL, 0),
+                underway=bucket.get(COLUMN_UNDERWAY, 0),
+                next_queued=bucket.get(COLUMN_CHARTED_NEXT, 0),
+                landed=bucket.get(COLUMN_LANDED, 0),
+                latest_activity=latest[1] if latest is not None else None,
+            )
         )
-        for proj in ordered
-    ]
+
+    def _sort_key(summary: ProjectBoardSummary) -> tuple[int, int, float, str, str]:
+        name = summary.project.name
+        if summary.tier == 5:
+            return (5, 0, 0.0, name.lower(), name)
+        latest = latest_by_project.get(name)
+        if latest is not None:
+            return (summary.tier, 0, -latest[0], name.lower(), name)
+        return (summary.tier, 1, 0.0, name.lower(), name)
+
+    return sorted(summaries, key=_sort_key)

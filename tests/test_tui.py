@@ -380,25 +380,31 @@ def test_tui_projects_modal_sorted_by_latest_activity_and_count_beside_name(
             await pilot.press("p")
             await pilot.pause(0.1)
             assert isinstance(app.screen, ProjectsModal)
-            # _choices[0] is None ("All projects"), followed by sorted project names
+            # _choices[0] is None ("All projects"), followed by tier-sorted project names
             project_order = app.screen._choices[1:]
             assert project_order == [
                 "alpha-service",
-                "bearings-axi",
-                "manual-pr-repo",
-                "local-lab",
                 "beta-cli",
+                "bearings-axi",
+                "local-lab",
+                "manual-pr-repo",
                 "legacy-proj",
             ]
 
             labels = [str(lbl.render()) for lbl in app.screen.query("#projects-list Label")]
-            # Count is displayed right beside the project name across all 4 columns
-            assert labels[1].startswith("alpha-service (3)")
-            assert labels[2].startswith("bearings-axi (1)")
-            assert labels[3].startswith("manual-pr-repo (1)")
-            assert labels[4].startswith("local-lab (1)")
-            assert labels[5].startswith("beta-cli (3)")
-            assert labels[6].startswith("legacy-proj (0)")
+            # Per-status breakdown shown beside project name (zero statuses omitted, no em dashes)
+            assert labels[1].startswith("alpha-service")
+            assert "1 call · 1 underway · 1 next" in labels[1]
+            assert labels[2].startswith("beta-cli")
+            assert "2 call · 1 landed" in labels[2]
+            assert labels[3].startswith("bearings-axi")
+            assert "1 underway" in labels[3]
+            assert labels[4].startswith("local-lab")
+            assert "1 next" in labels[4]
+            assert labels[5].startswith("manual-pr-repo")
+            assert "1 landed" in labels[5]
+            assert labels[6] == "legacy-proj"
+            assert all("—" not in lbl for lbl in labels)
 
             await pilot.press("q")
             await pilot.pause(0.1)

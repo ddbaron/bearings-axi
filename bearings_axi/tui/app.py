@@ -398,12 +398,10 @@ class BearingsApp(App[int]):
     def action_open_projects(self) -> None:
         if self._last_good_board is None:
             return
-        ordered = sorted_projects_for_board(
+        summaries = sorted_projects_for_board(
             self._last_good_board.projects,
             self._last_good_board,
         )
-        sorted_projs = [proj for proj, _, _ in ordered]
-        counts = {proj.name: count for proj, count, _ in ordered}
 
         def _after_project(selected: str | None) -> None:
             self._project_filter = selected
@@ -411,8 +409,7 @@ class BearingsApp(App[int]):
 
         self.push_screen(
             ProjectsModal(
-                sorted_projs,
-                counts,
+                summaries,
                 self._project_filter,
             ),
             callback=_after_project,

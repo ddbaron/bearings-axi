@@ -19,6 +19,7 @@ from ..contracts import (
     CliError,
     DecisionResult,
     HomeConfig,
+    ProjectBoardSummary,
     ProjectEntry,
     TaskDetail,
 )
@@ -729,8 +730,40 @@ class CardDetailModal(ModalScreen[bool]):
         self.app.push_screen(ScoutReportModal(self._card.id, content, truncated))
 
 
+def format_project_row(
+    summary: ProjectBoardSummary,
+    *,
+    is_current: bool = False,
+    name_width: int = 0,
+    max_width: int = 72,
+) -> str:
+    """Format one ProjectsModal row, truncating the status breakdown before the name."""
+    name_part = f"{summary.project.name} *" if is_current else summary.project.name
+    if max_width > 0 and len(name_part) > max_width:
+        if max_width <= 1:
+            return name_part[:max_width]
+        return name_part[: max_width - 1].rstrip() + "…"
+
+    breakdown = summary.breakdown
+    if not breakdown:
+        return name_part
+
+    aligned_gap = max(3, (name_width - len(name_part)) + 3)
+    if max_width <= 0 or len(name_part) + aligned_gap + len(breakdown) <= max_width:
+        return f"{name_part}{' ' * aligned_gap}{breakdown}"
+
+    min_gap = 2
+    avail = max_width - len(name_part) - min_gap
+    if avail >= len(breakdown):
+        return f"{name_part}{' ' * min_gap}{breakdown}"
+    if avail >= 4:
+        truncated = breakdown[: avail - 1].rstrip(" ·") + "…"
+        return f"{name_part}{' ' * min_gap}{truncated}"
+    return name_part
+
+
 class ProjectsModal(ModalScreen[str | None]):
-    """Projects drawer/picker listing registered projects and active card counts."""
+    """Projects drawer/picker listing registered projects and per-status breakdown."""
 
     BINDINGS = [
         Binding("escape", "cancel", "Close"),
@@ -773,42 +806,63 @@ class ProjectsModal(ModalScreen[str | None]):
 
     def __init__(
         self,
-        projects: Sequence[ProjectEntry],
-        card_counts: dict[str, int],
+        summaries: Sequence[ProjectBoardSummary],
         current_project: str | None,
     ) -> None:
         super().__init__()
-        self._projects = list(projects)
-        self._card_counts = card_counts
+        self._summaries = list(summaries)
         self._current = current_project
-        self._choices: list[str | None] = [None] + [p.name for p in self._projects]
+        self._choices: list[str | None] = [None] + [s.project.name for s in self._summaries]
+
+    def _row_budget(self, width: int) -> tuple[int, int]:
+        max_w = max(20, min(82, int(width * 0.92)) - 10)
+        longest_name = max(
+            (
+                len(s.project.name) + (2 if s.project.name == self._current else 0)
+                for s in self._summaries
+            ),
+            default=0,
+        )
+        name_w = min(longest_name, max(12, max_w // 2))
+        return max_w, name_w
+
+    def _format_rows(self, width: int) -> list[str]:
+        max_w, name_w = self._row_budget(width)
+        return [
+            format_project_row(
+                summary,
+                is_current=(summary.project.name == self._current),
+                name_width=name_w,
+                max_width=max_w,
+            )
+            for summary in self._summaries
+        ]
+
+    def _refresh_row_labels(self, width: int) -> None:
+        labels = list(self.query("#projects-list Label"))
+        formatted = self._format_rows(width)
+        for lbl, text in zip(labels[1:], formatted, strict=False):
+            lbl.update(text)
 
     def compose(self) -> ComposeResult:
         with Vertical(id="projects-dialog"):
             yield Static("[bold]Projects[/bold]  (Enter to filter, Esc to cancel)")
             items: list[ListItem] = [ListItem(Label("All projects (clear filter)"))]
-            for proj in self._projects:
-                count = self._card_counts.get(proj.name, 0)
-                marker = " *" if proj.name == self._current else ""
-                items.append(
-                    ListItem(
-                        Label(
-                            f"{proj.name} ({count}){marker}  [{proj.posture_badge}]",
-                            markup=False,
-                        )
-                    )
-                )
+            for text in self._format_rows(82):
+                items.append(ListItem(Label(text, markup=False)))
             yield ListView(*items, id="projects-list")
             yield Button("Close [q/Esc]", id="close-projects")
         yield Static("", id="modal-too-small", markup=False)
 
     def on_mount(self) -> None:
         self._update_size_guard(self.size.width, self.size.height)
+        self._refresh_row_labels(self.size.width)
         if self.query_one("#projects-dialog", Vertical).display:
             self.query_one("#projects-list", ListView).focus()
 
     def on_resize(self, event: events.Resize) -> None:
         self._update_size_guard(event.size.width, event.size.height)
+        self._refresh_row_labels(event.size.width)
 
     def _update_size_guard(self, width: int, height: int) -> None:
         min_size = projects_modal_min_size()
