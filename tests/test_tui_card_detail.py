@@ -371,6 +371,47 @@ def test_tui_unavailable_live_state_blocks_answer_but_allows_defer(
     asyncio.run(_run())
 
 
+def test_tui_live_state_retry_with_r_reloads_detail(stub_home: StubHome) -> None:
+    stub_home.configure(
+        tasks_rc=1,
+        tasks_stderr="timed out waiting for backlog",
+        open_hold_ids=["call-design-1"],
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+            answer = app.screen.query_one("#btn-answer", Button)
+            for _ in range(60):
+                if answer.display:
+                    break
+                await pilot.pause(0.02)
+            assert answer.disabled is True
+            assert str(answer.label) == "Answer unavailable [a]"
+
+            stub_home.configure(tasks_rc=0, task_detail_fixture="sample_task_detail.toon")
+            await pilot.press("r")
+            await pilot.pause(0.05)
+            for _ in range(60):
+                if not answer.disabled:
+                    break
+                await pilot.pause(0.02)
+            assert not answer.disabled
+            assert str(answer.label) == "Answer & Close [a]"
+            assert not app.screen.query_one("#card-notice", Static).has_class("visible")
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen._mode == "answer"
+
+    asyncio.run(_run())
+
+
 def test_tui_card_detail_real_show_output_full_title_and_vim_motions(stub_home: StubHome) -> None:
     snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
     snap["decisions_open"] = [

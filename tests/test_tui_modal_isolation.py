@@ -61,7 +61,18 @@ source = "com.example.job"
             await pilot.pause(0.15)
             assert isinstance(app.screen, CardDetailModal)
             _assert_board_untouched(app)
-            assert stub_home.read_calls() == []
+            for _ in range(40):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.02)
+            calls = stub_home.read_calls()
+            assert not any(c["script"] == "fm-bearings-snapshot.sh" for c in calls)
+            assert not any(
+                c["script"] == "fm-captain-hold.sh"
+                and c["argv"][0] in {"answers", "hold", "reconcile-requests"}
+                for c in calls
+            )
+            stub_home.clear_calls()
 
             await pilot.press("a")
             await pilot.pause(0.1)

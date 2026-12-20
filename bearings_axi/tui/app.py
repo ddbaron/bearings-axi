@@ -182,7 +182,8 @@ class BearingsApp(App[int]):
             board_main.disabled = True
             board_main.display = False
             notice.display = True
-            self.set_focus(None)
+            if not isinstance(self.screen, ModalScreen):
+                self.set_focus(None)
         else:
             was_hidden = not board_main.display
             notice.display = False

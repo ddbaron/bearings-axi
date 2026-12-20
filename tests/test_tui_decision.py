@@ -212,6 +212,38 @@ def test_tui_decision_submit_runs_off_event_loop(
     asyncio.run(_run())
 
 
+def test_tui_decision_modal_keeps_focus_when_board_too_small(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            textarea = app.screen.query_one("#decision-textarea", TextArea)
+            assert app.screen.focused is textarea
+
+            await pilot.resize_terminal(90, 40)
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen.focused is textarea
+            assert textarea.has_focus
+
+            await pilot.resize_terminal(140, 40)
+            await pilot.pause(0.05)
+            assert app.screen.focused is textarea
+
+    asyncio.run(_run())
+
+
 def test_tui_decision_submit_unexpected_error_resets_form(
     stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
 ) -> None:

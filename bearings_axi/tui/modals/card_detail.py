@@ -69,6 +69,7 @@ class CardDetailModal(ModalScreen[bool]):
         Binding("d", "open_defer", "Defer"),
         Binding("c", "open_reconcile", "Reconcile"),
         Binding("v", "preview_report", "Report"),
+        Binding("r", "reload_live_detail", "Retry", show=False),
     ]
 
     _DISMISS_ACTIONS = frozenset({"close_modal"})
@@ -512,6 +513,13 @@ class CardDetailModal(ModalScreen[bool]):
 
     def action_open_reconcile(self) -> None:
         self._open_decision_modal("reconcile")
+
+    def action_reload_live_detail(self) -> None:
+        if self._guard_active or not self._needs_live_detail() or not self._is_screen_attached():
+            return
+        self._answer_available = False
+        self.query_one("#btn-answer", Button).disabled = True
+        self._load_live_detail()
 
     def action_preview_report(self) -> None:
         if not self._card.report_path:
