@@ -15,6 +15,7 @@ from ..layout import (
     is_below_min_size,
     scout_report_min_size,
 )
+from .helpers import _plain_label
 
 
 class ScoutReportModal(ModalScreen[None]):
@@ -73,7 +74,7 @@ class ScoutReportModal(ModalScreen[None]):
             yield Static(header)
             with VerticalScroll(id="report-scroll"):
                 yield Static(self._content, markup=False)
-            yield Button("Close [q/Esc]", id="close-report", variant="primary")
+            yield Button(_plain_label("Close [q/Esc]"), id="close-report", variant="primary")
         yield Static("", id="modal-too-small", markup=False)
 
     def on_mount(self) -> None:

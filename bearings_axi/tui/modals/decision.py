@@ -17,7 +17,7 @@ from ..layout import (
     format_too_small_message,
     is_below_min_size,
 )
-from .helpers import _move_button_focus
+from .helpers import _move_button_focus, _plain_label
 
 
 class DecisionModal(ModalScreen[DecisionResult | None]):
@@ -140,8 +140,8 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
 
             yield Static("", id="decision-error", markup=False)
             with Horizontal(id="decision-buttons"):
-                yield Button("Submit", id="submit-decision", variant="primary")
-                yield Button("Cancel [Esc]", id="cancel-decision")
+                yield Button(_plain_label("Submit"), id="submit-decision", variant="primary")
+                yield Button(_plain_label("Cancel [Esc]"), id="cancel-decision")
         yield Static("", id="modal-too-small", markup=False)
 
     def on_mount(self) -> None:

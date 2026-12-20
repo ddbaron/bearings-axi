@@ -36,7 +36,7 @@ from ..layout import (
     is_below_min_size,
 )
 from .decision import DecisionModal
-from .helpers import _format_card_header, _is_missing_task_error, _move_button_focus
+from .helpers import _format_card_header, _is_missing_task_error, _move_button_focus, _plain_label
 from .scout_report import ScoutReportModal
 
 
@@ -183,12 +183,21 @@ class CardDetailModal(ModalScreen[bool]):
                 yield Static(initial_body, id="card-body", markup=False)
             with Horizontal(id="card-actions"):
                 if self._is_decision_card():
-                    yield Button("Answer [a]", id="btn-answer", variant="primary", disabled=True)
-                    yield Button("Defer [d]", id="btn-defer", disabled=True)
-                    yield Button("Request Reconcile [c]", id="btn-reconcile", disabled=True)
+                    yield Button(
+                        _plain_label("Answer [a]"),
+                        id="btn-answer",
+                        variant="primary",
+                        disabled=True,
+                    )
+                    yield Button(_plain_label("Defer [d]"), id="btn-defer", disabled=True)
+                    yield Button(
+                        _plain_label("Request Reconcile [c]"),
+                        id="btn-reconcile",
+                        disabled=True,
+                    )
                 if c.report_path:
-                    yield Button("View Report [v]", id="btn-report")
-                yield Button("Close [q/Esc]", id="btn-close")
+                    yield Button(_plain_label("View Report [v]"), id="btn-report")
+                yield Button(_plain_label("Close [q/Esc]"), id="btn-close")
             yield Static("", id="reconcile-hint")
         yield Static("", id="modal-too-small", markup=False)
 
@@ -252,6 +261,9 @@ class CardDetailModal(ModalScreen[bool]):
                 notice = f"Live detail unavailable ({exc.message}); showing snapshot data."
                 notice_is_error = True
 
+        if not self._is_screen_attached():
+            return
+
         can_decide = False
         reconcile_bound = False
         if self._is_decision_card():
@@ -259,17 +271,22 @@ class CardDetailModal(ModalScreen[bool]):
                 can_decide = check_hold_open(self._config, c.id, tracker=self._tracker)
             except CliError:
                 can_decide = False
-            if can_decide:
+            if can_decide and self._is_screen_attached():
                 reconcile_bound = check_binding(
                     self._config, RECONCILE_SOURCE_ID, tracker=self._tracker
                 )
 
+        if not self._is_screen_attached():
+            return
         release_on_answer = should_release_on_answer(self._config, c.id, detail)
 
         if not self._is_screen_attached():
             return
         try:
             app = self.app
+        except Exception:
+            return
+        try:
             app.call_from_thread(
                 self._apply_live_detail,
                 detail,
@@ -358,7 +375,7 @@ class CardDetailModal(ModalScreen[bool]):
 
         if self._is_decision_card():
             answer_btn = self.query_one("#btn-answer", Button)
-            answer_btn.label = (
+            answer_btn.label = _plain_label(
                 "Answer & Resume Work [a]" if release_on_answer else "Answer & Close [a]"
             )
             for bid in ("#btn-answer", "#btn-defer"):

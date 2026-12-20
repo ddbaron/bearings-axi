@@ -10,6 +10,7 @@ import pytest
 
 from bearings_axi.contracts import CliError, ExitCode, TaskDetail
 from bearings_axi.firstmate import (
+    _parse_task_show_output,
     check_binding,
     check_hold_open,
     fetch_snapshot,
@@ -23,7 +24,7 @@ from bearings_axi.firstmate import (
     submit_reconcile,
 )
 
-from .conftest import StubHome
+from .conftest import FIXTURES_DIR, StubHome
 
 
 def test_non_interference_read_only_data_and_state(stub_home: StubHome) -> None:
@@ -274,6 +275,45 @@ def test_fetch_task_detail_parses_real_tasks_axi_show_envelope(stub_home: StubHo
     assert detail.deps == ()
     assert detail.links == ()
     assert "Captain hold set:" in detail.body
+
+
+def test_fetch_task_detail_fallback_unquotes_scalars_and_list_blocks(
+    stub_home: StubHome,
+) -> None:
+    text = (FIXTURES_DIR / "sample_task_detail.toon").read_text(encoding="utf-8")
+    raw = _parse_task_show_output(text)
+    assert raw["title"] == "Choose TUI framework: Option A (Textual) vs Option B (Bubble Tea)"
+    assert (
+        raw["hold_reason"]
+        == "Choose TUI framework: Option A (Python + Textual) vs Option B (Go + Bubble Tea)"
+    )
+    assert raw["blocked_by"] == ""
+    assert raw["hold_until"] == ""
+    assert raw["created"] == "2026-12-19"
+    assert raw["closed"] == ""
+    assert raw["deps"] == []
+    assert raw["links"] == ["https://github.com/ddbaron/bearings-axi"]
+    assert "links[1]" not in raw
+    assert raw["body"] == (
+        "Captain hold set: 2026-12-19T10:00:00Z\n"
+        "Captain hold origin: bearings-axi-design\n\n"
+        "Please pick Option A or Option B."
+    )
+
+    stub_home.configure(task_detail_fixture="sample_task_detail.toon")
+    config = resolve_home(str(stub_home.root))
+    detail = fetch_task_detail(config, "call-design-1")
+    assert detail.title == "Choose TUI framework: Option A (Textual) vs Option B (Bubble Tea)"
+    assert detail.hold_reason == (
+        "Choose TUI framework: Option A (Python + Textual) vs Option B (Go + Bubble Tea)"
+    )
+    assert detail.blocked is False
+    assert detail.blocked_by == ""
+    assert detail.hold_until == ""
+    assert detail.closed == ""
+    assert detail.deps == ()
+    assert detail.links == ("https://github.com/ddbaron/bearings-axi",)
+    assert detail.body == raw["body"]
 
 
 def test_fetch_task_metadata_batched_list_and_sentinel_normalization(stub_home: StubHome) -> None:

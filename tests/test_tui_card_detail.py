@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 
 import pytest
@@ -41,6 +42,13 @@ def test_tui_open_card_preview_report_and_submit_answer(stub_home: StubHome) -> 
                 await pilot.pause(0.05)
             assert not app.screen.query_one("#btn-answer", Button).disabled
             assert not app.screen.query_one("#btn-reconcile", Button).disabled
+            assert str(app.screen.query_one("#btn-answer", Button).label) == "Answer & Close [a]"
+            assert str(app.screen.query_one("#btn-defer", Button).label) == "Defer [d]"
+            assert (
+                str(app.screen.query_one("#btn-reconcile", Button).label) == "Request Reconcile [c]"
+            )
+            assert str(app.screen.query_one("#btn-report", Button).label) == "View Report [v]"
+            assert str(app.screen.query_one("#btn-close", Button).label) == "Close [q/Esc]"
 
             # Preview linked scout report
             await pilot.press("v")
@@ -138,6 +146,57 @@ def test_tui_card_detail_dismiss_during_slow_live_load(
             assert not isinstance(app.screen, CardDetailModal)
             await pilot.press("r")
             await wait_for_board(app, pilot)
+
+    asyncio.run(_run())
+
+
+def test_tui_card_detail_dismissed_worker_skips_followup_queries(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    started = threading.Event()
+    release = threading.Event()
+    followup = threading.Event()
+
+    def _blocked_fetch(*args, **kwargs):
+        started.set()
+        release.wait(timeout=2.0)
+        return None
+
+    original_check_hold_open = card_detail_module.check_hold_open
+
+    def _track_check_hold_open(*args, **kwargs):
+        followup.set()
+        return original_check_hold_open(*args, **kwargs)
+
+    monkeypatch.setattr(card_detail_module, "fetch_task_detail", _blocked_fetch)
+    monkeypatch.setattr(card_detail_module, "check_hold_open", _track_check_hold_open)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.05)
+            assert isinstance(app.screen, CardDetailModal)
+            for _ in range(40):
+                if started.is_set():
+                    break
+                await pilot.pause(0.05)
+            assert started.is_set()
+            stub_home.clear_calls()
+            try:
+                await pilot.press("q")
+                await pilot.pause(0.1)
+                assert not isinstance(app.screen, CardDetailModal)
+            finally:
+                release.set()
+            deadline = asyncio.get_running_loop().time() + 0.5
+            while not followup.is_set() and asyncio.get_running_loop().time() < deadline:
+                await pilot.pause(0.02)
+            assert not followup.is_set()
+            hold_calls = [c for c in stub_home.read_calls() if c["script"] == "fm-captain-hold.sh"]
+            assert hold_calls == []
 
     asyncio.run(_run())
 
@@ -436,7 +495,7 @@ def test_tui_unified_answer_releases_in_flight_work_and_closes_decision_only(
             assert "btn-close" in action_ids
 
             btn = app.screen.query_one("#btn-answer", Button)
-            assert "Resume Work" in str(btn.label)
+            assert str(btn.label) == "Answer & Resume Work [a]"
 
             await pilot.press("a")
             await pilot.pause(0.1)
@@ -487,7 +546,16 @@ def test_tui_unified_answer_releases_in_flight_work_and_closes_decision_only(
             assert "State: open" in body_text
             assert "Hold reason:" in body_text
             assert "Captain hold set: 2026-12-19T10:00:00Z" in body_text
-            assert "Resume Work" in str(app.screen.query_one("#btn-answer", Button).label)
+            assert (
+                "Captain hold set: 2026-12-19T10:00:00Z\nCaptain hold origin: bearings-axi-design"
+            ) in body_text
+            assert 'Hold until: ""' not in body_text
+            assert "Blocked:" not in body_text
+            assert "Deps:" not in body_text
+            assert "Links: https://github.com/ddbaron/bearings-axi" in body_text
+            assert (
+                str(app.screen.query_one("#btn-answer", Button).label) == "Answer & Resume Work [a]"
+            )
             await pilot.press("a")
             await pilot.pause(0.1)
             assert isinstance(app.screen, DecisionModal)
@@ -526,7 +594,12 @@ def test_tui_unified_answer_releases_in_flight_work_and_closes_decision_only(
             body_text = str(app.screen.query_one("#card-body", Static).render())
             assert "State: open" in body_text
             assert "Hold reason:" in body_text
-            assert "Close" in str(app.screen.query_one("#btn-answer", Button).label)
+            assert "Please pick Option A or Option B." in body_text
+            assert 'Hold until: ""' not in body_text
+            assert "Blocked:" not in body_text
+            assert "Deps:" not in body_text
+            assert "Links: https://github.com/ddbaron/bearings-axi" in body_text
+            assert str(app.screen.query_one("#btn-answer", Button).label) == "Answer & Close [a]"
             await pilot.press("a")
             await pilot.pause(0.1)
             assert isinstance(app.screen, DecisionModal)

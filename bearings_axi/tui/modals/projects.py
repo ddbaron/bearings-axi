@@ -17,6 +17,7 @@ from ..layout import (
     is_below_min_size,
     projects_modal_min_size,
 )
+from .helpers import _plain_label
 
 
 def format_project_row(
@@ -140,7 +141,7 @@ class ProjectsModal(ModalScreen[str | None]):
             for text in self._format_rows(82):
                 items.append(ListItem(Label(text, markup=False)))
             yield ListView(*items, id="projects-list")
-            yield Button("Close [q/Esc]", id="close-projects")
+            yield Button(_plain_label("Close [q/Esc]"), id="close-projects")
         yield Static("", id="modal-too-small", markup=False)
 
     def on_mount(self) -> None:

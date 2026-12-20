@@ -51,6 +51,7 @@ from .contracts import (
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TASK_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_LIST_KEY_RE = re.compile(r"^([A-Za-z0-9_.-]+)\[\d+\]$")
 
 
 def _kill_process_group(proc: subprocess.Popen[str]) -> None:
@@ -313,19 +314,41 @@ def _as_str_tuple(value: object) -> tuple[str, ...]:
             if v is None:
                 continue
             s = str(v).strip()
-            if s and s != "-" and s.lower() != "none":
+            if s and s not in {"-", "[]"} and s.lower() != "none":
                 items.append(s)
         return tuple(items)
     if isinstance(value, str):
         cleaned = value.strip()
-        if not cleaned or cleaned == "-" or cleaned.lower() == "none":
+        if not cleaned or cleaned in {"-", "[]"} or cleaned.lower() == "none":
             return ()
+        if cleaned.startswith("[") and cleaned.endswith("]"):
+            cleaned = cleaned[1:-1].strip()
+            if not cleaned:
+                return ()
         return tuple(
             part.strip()
             for part in cleaned.split(",")
-            if part.strip() and part.strip() != "-" and part.strip().lower() != "none"
+            if part.strip() and part.strip() not in {"-", "[]"} and part.strip().lower() != "none"
         )
     return ()
+
+
+def _decode_task_scalar(raw: str) -> object:
+    value = raw.strip()
+    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            decoded = value[1:-1]
+        return decoded if isinstance(decoded, str) else value
+    if value == "[]":
+        return []
+    if value.startswith("[") and value.endswith("]"):
+        inner = value[1:-1].strip()
+        if not inner:
+            return []
+        return [_decode_task_scalar(part) for part in inner.split(",")]
+    return value
 
 
 def _unwrap_task_dict(decoded: dict[str, object]) -> dict[str, object]:
@@ -355,27 +378,71 @@ def _parse_task_show_output(stdout: str) -> dict[str, object]:
     result: dict[str, object] = {}
     body_lines: list[str] = []
     in_body = False
+    body_indent = 0
     in_task = False
-    for line in stdout.splitlines():
-        if line.startswith("help") and ":" in line:
+    list_key: str | None = None
+    list_indent = 0
+    list_items: list[str] = []
+
+    def _flush_list() -> None:
+        nonlocal list_key, list_items
+        if list_key is not None:
+            result[list_key] = list_items
+            list_key = None
+            list_items = []
+
+    for raw_line in stdout.splitlines():
+        if raw_line.startswith("help") and ":" in raw_line:
             break
-        if line.strip() == "task:":
+        stripped_line = raw_line.strip()
+        if not stripped_line:
+            if in_body:
+                body_lines.append("")
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        if in_body:
+            if indent > body_indent:
+                body_lines.append(raw_line[body_indent + 2 :])
+                continue
+            in_body = False
+            body_indent = 0
+        if list_key is not None and indent > list_indent:
+            item = stripped_line[2:].strip() if stripped_line.startswith("- ") else stripped_line
+            decoded_item = _decode_task_scalar(item)
+            if isinstance(decoded_item, str) and decoded_item:
+                list_items.append(decoded_item)
+            continue
+        _flush_list()
+        if not in_task and indent == 0 and stripped_line == "task:":
             in_task = True
             continue
-        effective = line[2:] if (in_task and line.startswith("  ")) else line
-        if in_body:
-            body_lines.append(effective[2:] if effective.startswith("  ") else effective)
-            continue
+        effective = raw_line[2:] if (in_task and raw_line.startswith("  ")) else raw_line
         if effective.startswith("body:"):
             val = effective[len("body:") :].strip()
             if val and val != "|":
-                result["body"] = val
+                decoded_body = _decode_task_scalar(val)
+                result["body"] = decoded_body if isinstance(decoded_body, str) else val
             else:
                 in_body = True
+                body_indent = indent
             continue
-        if ":" in effective:
-            k, v = effective.split(":", 1)
-            result[k.strip()] = v.strip()
+        if ":" not in effective:
+            continue
+        k, v = effective.split(":", 1)
+        key_clean = k.strip()
+        val_clean = v.strip()
+        list_match = _LIST_KEY_RE.match(key_clean)
+        if list_match:
+            header_key = list_match.group(1)
+            if val_clean:
+                result[header_key] = _decode_task_scalar(val_clean)
+            else:
+                list_key = header_key
+                list_indent = indent
+                list_items = []
+            continue
+        result[key_clean] = _decode_task_scalar(val_clean)
+    _flush_list()
     if body_lines:
         result["body"] = "\n".join(body_lines)
     return result

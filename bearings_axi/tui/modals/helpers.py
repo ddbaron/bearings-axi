@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button
+
+
+def _plain_label(text: str) -> Content:
+    return Content.from_text(text, markup=False)
 
 
 def _move_button_focus(screen: ModalScreen[object], container_id: str, delta: int) -> None:

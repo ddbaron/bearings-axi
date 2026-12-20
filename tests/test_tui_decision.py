@@ -35,6 +35,8 @@ def test_tui_defer_and_reconcile_flows(stub_home: StubHome) -> None:
             await pilot.press("d")
             await pilot.pause(0.1)
             assert isinstance(app.screen, DecisionModal)
+            assert str(app.screen.query_one("#submit-decision", Button).label) == "Submit"
+            assert str(app.screen.query_one("#cancel-decision", Button).label) == "Cancel [Esc]"
             app.screen.query_one("#defer-until", Input).value = "2026-12-31"
             await pilot.click("#submit-decision")
             await pilot.pause(0.2)

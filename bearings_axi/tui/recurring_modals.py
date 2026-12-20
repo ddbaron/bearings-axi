@@ -22,6 +22,7 @@ from .layout import (
     recurring_detail_min_size,
     recurring_modal_min_size,
 )
+from .modals.helpers import _plain_label
 
 
 def format_recurring_row(job: RecurringJob) -> str:
@@ -131,7 +132,7 @@ class RecurringDetailModal(ModalScreen[None]):
             yield Static(meta, id="recurring-detail-meta", markup=False)
             with VerticalScroll(id="recurring-detail-scroll"):
                 yield Static(self._build_body(), id="recurring-detail-body", markup=False)
-            yield Button("Close [q/Esc]", id="close-recurring-detail")
+            yield Button(_plain_label("Close [q/Esc]"), id="close-recurring-detail")
         yield Static("", id="modal-too-small", markup=False)
 
     def on_mount(self) -> None:
@@ -243,7 +244,7 @@ class RecurringModal(ModalScreen[None]):
             yield notice
             items = [ListItem(Label(format_recurring_row(job), markup=False)) for job in self._jobs]
             yield ListView(*items, id="recurring-list")
-            yield Button("Close [q/Esc]", id="close-recurring")
+            yield Button(_plain_label("Close [q/Esc]"), id="close-recurring")
         yield Static("", id="modal-too-small", markup=False)
 
     def on_mount(self) -> None:

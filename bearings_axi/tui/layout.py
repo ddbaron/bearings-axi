@@ -30,7 +30,7 @@ _MODAL_CHROME_X = 6
 _MODAL_CHROME_Y = 4
 
 # Card detail modal inner minimums (dialog is 90% width x 88% height):
-_DETAIL_MIN_INNER_X = 96
+_DETAIL_MIN_INNER_X = 102
 _DETAIL_WIDTH_RATIO = 0.90
 _DETAIL_TITLE_ROWS = 2
 _DETAIL_TITLE_MARGIN_ROWS = 1
