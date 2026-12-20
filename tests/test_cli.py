@@ -210,6 +210,20 @@ def test_show_truncation_and_full(stub_home: StubHome, capsys: pytest.CaptureFix
     assert len(decoded_full["body"]) == 2000
 
 
+def test_doctor_surfaces_binding_query_failure(
+    stub_home: StubHome, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hold_script = stub_home.bin_dir / "fm-captain-hold.sh"
+    hold_script.write_text("#!/definitely/missing/interpreter\n", encoding="utf-8")
+    hold_script.chmod(0o755)
+    rc = cli_main(["doctor", "--home", str(stub_home.root)])
+    assert rc == 1
+    decoded = toon_format.decode(capsys.readouterr().out)
+    assert decoded["checks"]["reconcile_binding"].startswith("error:")
+    assert any("Could not start Firstmate script" in problem for problem in decoded["problems"])
+    assert not any("bind bearings-tui" in step for step in decoded.get("next_steps", []))
+
+
 def test_decide_defer_projects_and_doctor(
     stub_home: StubHome, capsys: pytest.CaptureFixture[str]
 ) -> None:

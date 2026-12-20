@@ -160,6 +160,8 @@ class CardDetailModal(ModalScreen[bool]):
         self._changed = False
         self._last_focus = None
         self._guard_active = False
+        self._detail_generation = 0
+        self._detail_loading = False
 
     def _format_meta(self, detail: TaskDetail | None = None) -> str:
         c = self._card
@@ -221,8 +223,7 @@ class CardDetailModal(ModalScreen[bool]):
 
     def on_mount(self) -> None:
         self._update_size_guard(self.size.width, self.size.height)
-        if self._needs_live_detail():
-            self._load_live_detail()
+        self._start_live_detail_load()
 
     def on_resize(self, event: events.Resize) -> None:
         self._update_size_guard(event.size.width, event.size.height)
@@ -273,8 +274,15 @@ class CardDetailModal(ModalScreen[bool]):
     def _is_screen_attached(self) -> bool:
         return _screen_is_attached(self)
 
+    def _start_live_detail_load(self) -> None:
+        if self._detail_loading or not self._needs_live_detail() or not self._is_screen_attached():
+            return
+        self._detail_loading = True
+        self._detail_generation += 1
+        self._load_live_detail(self._detail_generation)
+
     @work(thread=True, exclusive=True)
-    def _load_live_detail(self) -> None:
+    def _load_live_detail(self, generation: int) -> None:
         c = self._card
         if c.owner != "(main)" or c.is_warning or not self._is_screen_attached():
             return
@@ -298,21 +306,38 @@ class CardDetailModal(ModalScreen[bool]):
 
         can_decide = False
         reconcile_bound = False
+        binding_error = ""
         if self._is_decision_card():
             try:
                 can_decide = check_hold_open(self._config, c.id, tracker=self._tracker)
-            except Exception:
+            except Exception as exc:
                 can_decide = False
+                detail_text = str(exc) or type(exc).__name__
+                hold_error = f"Hold state unavailable ({detail_text}) - press r to retry."
+                notice = f"{notice}\n{hold_error}" if notice else hold_error
+                notice_is_error = True
             if can_decide and self._is_screen_attached():
-                reconcile_bound = check_binding(
-                    self._config, RECONCILE_SOURCE_ID, tracker=self._tracker
-                )
+                try:
+                    reconcile_bound = check_binding(
+                        self._config, RECONCILE_SOURCE_ID, tracker=self._tracker
+                    )
+                except Exception as exc:
+                    reconcile_bound = False
+                    detail_text = str(exc) or type(exc).__name__
+                    binding_error = (
+                        f"Reconcile binding unavailable ({detail_text}) - press r to retry."
+                    )
+                    notice = f"{notice}\n{binding_error}" if notice else binding_error
+                    notice_is_error = True
 
         if not self._is_screen_attached():
             return
-        release_on_answer = should_release_on_answer(self._config, c.id, detail)
+        try:
+            release_on_answer = should_release_on_answer(self._config, c.id, detail)
+        except Exception:
+            release_on_answer = None
 
-        if not self._is_screen_attached():
+        if not self._is_screen_attached() or generation != self._detail_generation:
             return
         try:
             app = self.app
@@ -321,12 +346,14 @@ class CardDetailModal(ModalScreen[bool]):
         try:
             app.call_from_thread(
                 self._apply_live_detail,
+                generation,
                 detail,
                 notice,
                 notice_is_error,
                 can_decide,
                 release_on_answer,
                 reconcile_bound,
+                binding_error,
             )
         except RuntimeError:
             return
@@ -371,15 +398,18 @@ class CardDetailModal(ModalScreen[bool]):
 
     def _apply_live_detail(
         self,
+        generation: int,
         detail: TaskDetail | None,
         notice: str,
         notice_is_error: bool,
         can_decide: bool,
         release_on_answer: bool | None,
         reconcile_bound: bool,
+        binding_error: str,
     ) -> None:
-        if not self._is_screen_attached():
+        if not self._is_screen_attached() or generation != self._detail_generation:
             return
+        self._detail_loading = False
         self._detail = detail
         self._can_decide = can_decide
         self._answer_available = can_decide and release_on_answer is not None
@@ -426,6 +456,9 @@ class CardDetailModal(ModalScreen[bool]):
             hint = self.query_one("#reconcile-hint", Static)
             if can_decide and release_on_answer is None:
                 hint.update("Live state unavailable - press r to retry")
+                hint.add_class("visible")
+            elif can_decide and binding_error:
+                hint.update(binding_error)
                 hint.add_class("visible")
             elif can_decide and not reconcile_bound:
                 hint.update(
@@ -515,12 +548,17 @@ class CardDetailModal(ModalScreen[bool]):
         self._open_decision_modal("reconcile")
 
     def action_reload_live_detail(self) -> None:
-        if self._guard_active or not self._needs_live_detail() or not self._is_screen_attached():
+        if (
+            self._guard_active
+            or self._detail_loading
+            or not self._needs_live_detail()
+            or not self._is_screen_attached()
+        ):
             return
         if self._is_decision_card():
             self._answer_available = False
             self.query_one("#btn-answer", Button).disabled = True
-        self._load_live_detail()
+        self._start_live_detail_load()
 
     def action_preview_report(self) -> None:
         if not self._card.report_path:

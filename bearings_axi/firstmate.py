@@ -605,16 +605,13 @@ def check_binding(
     tracker: ProcessTracker | None = None,
 ) -> bool:
     """Return True if fm-captain-hold.sh binding <source_id> is bound."""
-    try:
-        rc, stdout, _ = _run_script(
-            config,
-            "fm-captain-hold.sh",
-            ["binding", source_id],
-            timeout=timeout,
-            tracker=tracker,
-        )
-    except Exception:
-        return False
+    rc, stdout, _ = _run_script(
+        config,
+        "fm-captain-hold.sh",
+        ["binding", source_id],
+        timeout=timeout,
+        tracker=tracker,
+    )
     return rc == 0 and bool(stdout.strip())
 
 

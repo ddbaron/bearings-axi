@@ -390,11 +390,21 @@ def cmd_doctor(cmd: ParsedCommand) -> int:
 
     checks["away_posture"] = away_posture
 
-    bound = check_binding(config, RECONCILE_SOURCE_ID, timeout=timeout) if scripts_ok else False
-    checks["reconcile_binding"] = "bound" if bound else "unbound"
+    bound = False
+    binding_checked = False
+    if scripts_ok:
+        try:
+            bound = check_binding(config, RECONCILE_SOURCE_ID, timeout=timeout)
+            binding_checked = True
+            checks["reconcile_binding"] = "bound" if bound else "unbound"
+        except CliError as exc:
+            checks["reconcile_binding"] = f"error: {exc.message}"
+            problems.append(exc.message)
+    else:
+        checks["reconcile_binding"] = "unbound"
 
     next_steps: list[str] = []
-    if not bound and scripts_ok:
+    if binding_checked and not bound:
         next_steps.append(f"fm-captain-hold.sh bind {RECONCILE_SOURCE_ID} --any-origin")
     if snapshot_ok:
         next_steps.append("bearings-axi board")

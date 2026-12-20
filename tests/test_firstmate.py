@@ -273,6 +273,24 @@ def test_scout_report_bounds_and_traversal_guard(stub_home: StubHome) -> None:
     assert truncated is True
 
 
+def test_check_binding_propagates_query_errors(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    hold_script = config.bin_dir / "fm-captain-hold.sh"
+    original_is_file = Path.is_file
+
+    def _deny_probe(self: Path) -> bool:
+        if self == hold_script:
+            raise PermissionError("permission denied")
+        return original_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _deny_probe)
+    with pytest.raises(CliError) as exc_binding:
+        check_binding(config)
+    assert "Could not inspect Firstmate script" in exc_binding.value.message
+
+
 def test_check_hold_open(stub_home: StubHome) -> None:
     config = resolve_home(str(stub_home.root))
     assert check_hold_open(config, "call-design-1") is True
