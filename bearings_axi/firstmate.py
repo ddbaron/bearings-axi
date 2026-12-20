@@ -742,14 +742,23 @@ def submit_answer(
     combined_lines = [
         line.strip() for line in (stdout + "\n" + stderr).splitlines() if line.strip()
     ]
-    refused = next(
-        (line for line in combined_lines if line.startswith(("refused:", "skipped:"))), None
-    )
-    if rc != 0 or refused is not None:
+    refused = next((line for line in combined_lines if line.startswith("refused:")), None)
+    skipped = next((line for line in combined_lines if line.startswith("skipped:")), None)
+    if refused is not None or (rc != 0 and skipped is None):
         detail = refused or _first_detail(stderr, stdout, f"exited with status {rc}")
         raise failure(
             f"Decision rejected by Firstmate: {detail}",
             [f"bearings-axi show {task_id} --full", "bearings-axi doctor"],
+        )
+
+    if skipped is not None:
+        return DecisionResult(
+            action=action,
+            task_id=task_id,
+            status="skipped",
+            message=skipped,
+            stdout=stdout,
+            stderr=stderr,
         )
 
     status = "released" if release else "closed"

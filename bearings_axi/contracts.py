@@ -9,6 +9,10 @@ from pathlib import Path
 
 PROG = "bearings-axi"
 DIST_NAME = "bearings-axi"
+DESCRIPTION = (
+    "Terminal Kanban TUI and AXI CLI for visualizing Firstmate projects, "
+    "tasks, and captain decisions."
+)
 
 FM_HOME_ENV = "FM_HOME"
 FM_ROOT_OVERRIDE_ENV = "FM_ROOT_OVERRIDE"

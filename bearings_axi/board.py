@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import shlex
 from collections.abc import Mapping, Sequence
 
 from .contracts import (
@@ -516,39 +517,193 @@ def empty_state_message(board: BoardView, column: str) -> str:
     return "Empty"
 
 
-def board_to_document(board: BoardView) -> dict[str, object]:
+BOARD_FIELDS: tuple[str, ...] = (
+    "id",
+    "column",
+    "owner",
+    "title",
+    "summary",
+    "state",
+    "kind",
+    "repo",
+    "project",
+    "filed",
+    "activity_at",
+    "artifact",
+    "pr_url",
+    "reason",
+    "blocked_by",
+    "doing",
+    "question",
+    "name",
+    "what",
+)
+
+
+def _card_field_value(card: Card, field: str) -> object:
+    if field == "id":
+        return card.id
+    if field == "column":
+        return card.column
+    if field == "owner":
+        return card.owner
+    if field in ("title", "name", "what"):
+        return card.title
+    if field == "summary":
+        return card.summary
+    if field == "state":
+        return card.state or "-"
+    if field == "kind":
+        return card.kind or "-"
+    if field == "repo":
+        return card.project or card.repo or "-"
+    if field == "project":
+        return card.project or "-"
+    if field == "filed":
+        return card.filed or "-"
+    if field == "activity_at":
+        return card.activity_at or "-"
+    if field == "artifact":
+        return card.artifact or "-"
+    if field == "pr_url":
+        return card.pr_url or "-"
+    if field == "reason":
+        return card.reason or "-"
+    if field == "blocked_by":
+        return card.blocked_by or "-"
+    if field == "doing":
+        return card.doing or "-"
+    if field == "question":
+        return card.question or "-"
+    return "-"
+
+
+def _project_card(card: Card, fields: Sequence[str]) -> dict[str, object]:
+    return {field: _card_field_value(card, field) for field in fields}
+
+
+def _flag_suffix(pairs: Sequence[tuple[str, str | None]]) -> str:
+    parts = [f"--{name} {shlex.quote(val)}" for name, val in pairs if val]
+    return (" " + " ".join(parts)) if parts else ""
+
+
+def _contextual_board_help(
+    board: BoardView,
+    *,
+    captains_count: int,
+    underway_count: int,
+    charted_count: int,
+    landed_count: int,
+    home_opt: str | None = None,
+    fm_root_opt: str | None = None,
+    project_opt: str | None = None,
+    column_opt: str | None = None,
+    owner_opt: str | None = None,
+    all_decisions: bool = False,
+    all_landed: bool = False,
+    all_queued: bool = False,
+) -> list[str]:
+    scope = _flag_suffix((("home", home_opt), ("fm-root", fm_root_opt)))
+    board_flags = _flag_suffix(
+        (
+            ("home", home_opt),
+            ("fm-root", fm_root_opt),
+            ("project", project_opt),
+            ("column", column_opt),
+            ("owner", owner_opt),
+        )
+    )
+    total_visible = captains_count + underway_count + charted_count + landed_count
+    suggestions: list[str] = []
+
+    if captains_count > 0:
+        suggestions.append(f"bearings-axi show <task-id> --full{scope}")
+        suggestions.append(f'bearings-axi decide <task-id> --answer "<decision>"{scope}')
+    elif total_visible > 0:
+        suggestions.append(f"bearings-axi show <task-id> --full{scope}")
+
+    if total_visible == 0 and board.is_filtered:
+        suggestions.append(f"bearings-axi board{scope}")
+        suggestions.append(f"bearings-axi projects{scope}")
+    elif total_visible == 0:
+        suggestions.append(f"bearings-axi projects{scope}")
+        suggestions.append(f"bearings-axi recurring{scope}")
+        suggestions.append(f"bearings-axi doctor{scope}")
+
+    if not all_decisions and (captains_count > 0 or board.omitted):
+        suggestions.append(f"bearings-axi board{board_flags} --all-decisions")
+    elif board.omitted and not all_queued:
+        suggestions.append(f"bearings-axi board{board_flags} --all-queued")
+    elif board.omitted and not all_landed:
+        suggestions.append(f"bearings-axi board{board_flags} --all-landed")
+
+    if len(suggestions) < 2:
+        suggestions.append(f"bearings-axi projects{scope}")
+    return list(dict.fromkeys(suggestions))
+
+
+def board_to_document(
+    board: BoardView,
+    *,
+    fields: Sequence[str] | None = None,
+    bin_path: str | None = None,
+    description: str | None = None,
+    home_opt: str | None = None,
+    fm_root_opt: str | None = None,
+    project_opt: str | None = None,
+    column_opt: str | None = None,
+    owner_opt: str | None = None,
+    all_decisions: bool = False,
+    all_landed: bool = False,
+    all_queued: bool = False,
+) -> dict[str, object]:
     """Build the compact AXI TOON/JSON board document."""
-    captains_rows = [
-        {"id": c.id, "owner": c.owner, "summary": c.summary}
-        for c in board.columns[COLUMN_CAPTAINS_CALL]
-    ]
-    underway_rows = [
-        {"id": c.id, "state": c.state, "repo": c.project or c.repo or "-", "name": c.title}
-        for c in board.columns[COLUMN_UNDERWAY]
-    ]
-    charted_rows = [
-        {"id": c.id, "kind": c.kind, "filed": c.filed or "-", "title": c.title}
-        for c in board.columns[COLUMN_CHARTED_NEXT]
-        if not c.is_warning
-    ]
+    if fields is not None:
+        captains_rows = [_project_card(c, fields) for c in board.columns[COLUMN_CAPTAINS_CALL]]
+        underway_rows = [_project_card(c, fields) for c in board.columns[COLUMN_UNDERWAY]]
+        charted_rows = [
+            _project_card(c, fields) for c in board.columns[COLUMN_CHARTED_NEXT] if not c.is_warning
+        ]
+        landed_rows = [_project_card(c, fields) for c in board.columns[COLUMN_LANDED]]
+    else:
+        captains_rows = [
+            {"id": c.id, "owner": c.owner, "summary": c.summary}
+            for c in board.columns[COLUMN_CAPTAINS_CALL]
+        ]
+        underway_rows = [
+            {"id": c.id, "state": c.state, "repo": c.project or c.repo or "-", "name": c.title}
+            for c in board.columns[COLUMN_UNDERWAY]
+        ]
+        charted_rows = [
+            {"id": c.id, "kind": c.kind, "filed": c.filed or "-", "title": c.title}
+            for c in board.columns[COLUMN_CHARTED_NEXT]
+            if not c.is_warning
+        ]
+        landed_rows = [
+            {"id": c.id, "owner": c.owner, "artifact": c.artifact or "-", "what": c.title}
+            for c in board.columns[COLUMN_LANDED]
+        ]
     warning_rows = [
         {"id": c.id, "owner": c.owner, "reason": c.reason or c.title, "title": c.title}
         for c in board.warnings
     ]
-    landed_rows = [
-        {"id": c.id, "owner": c.owner, "artifact": c.artifact or "-", "what": c.title}
-        for c in board.columns[COLUMN_LANDED]
-    ]
 
-    doc: dict[str, object] = {
-        "home": board.home,
-        "generated": board.generated,
-        "counts": dict(board.counts),
-        "captains_call": captains_rows,
-        "underway": underway_rows,
-        "charted_next": charted_rows,
-        "landed": landed_rows,
-    }
+    doc: dict[str, object] = {}
+    if bin_path is not None:
+        doc["bin"] = bin_path
+    if description is not None:
+        doc["description"] = description
+    doc.update(
+        {
+            "home": board.home,
+            "generated": board.generated,
+            "counts": dict(board.counts),
+            "captains_call": captains_rows,
+            "underway": underway_rows,
+            "charted_next": charted_rows,
+            "landed": landed_rows,
+        }
+    )
     if not captains_rows and not board.is_filtered:
         doc["captains_call_status"] = empty_state_message(board, COLUMN_CAPTAINS_CALL)
     if warning_rows:
@@ -560,11 +715,21 @@ def board_to_document(board: BoardView) -> dict[str, object]:
     doc["omitted_count"] = len(board.omitted)
     if board.omitted:
         doc["omitted"] = [dict(o) for o in board.omitted]
-    doc["next_steps"] = [
-        "bearings-axi show <task-id> --full",
-        'bearings-axi decide <task-id> --answer "<decision>"',
-        "bearings-axi board --all-decisions",
-    ]
+    doc["help"] = _contextual_board_help(
+        board,
+        captains_count=len(captains_rows),
+        underway_count=len(underway_rows),
+        charted_count=len(charted_rows),
+        landed_count=len(landed_rows),
+        home_opt=home_opt,
+        fm_root_opt=fm_root_opt,
+        project_opt=project_opt,
+        column_opt=column_opt,
+        owner_opt=owner_opt,
+        all_decisions=all_decisions,
+        all_landed=all_landed,
+        all_queued=all_queued,
+    )
     return doc
 
 

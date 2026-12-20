@@ -168,6 +168,15 @@ def test_reserved_reconcile_and_away_refusal_and_errors(stub_home: StubHome) -> 
     assert exc_away.value.exit_code == ExitCode.FAILURE
     assert "away posture active" in exc_away.value.message
 
+    # Idempotent skipped: result returns exit-0 no-op instead of failing
+    stub_home.configure(
+        hold_rc=0,
+        hold_stdout="skipped: call-design-1 (already answered)",
+    )
+    skipped_res = submit_answer(config, "call-design-1", answer="Option A: Textual", release=False)
+    assert skipped_res.status == "skipped"
+    assert "already answered" in skipped_res.message
+
     # Malformed JSON from snapshot
     stub_home.configure(snapshot_rc=0, snapshot_raw="{truncated")
     with pytest.raises(CliError) as exc_json:
