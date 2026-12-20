@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from bearings_axi.projects import load_projects, normalize_repo_to_project, parse_projects_text
 
 
@@ -58,6 +60,31 @@ def test_parse_projects_grammar() -> None:
 
 def test_load_projects_missing_file(tmp_path: Path) -> None:
     assert load_projects(tmp_path) == ()
+
+
+def test_load_projects_handles_probe_and_read_errors(
+    stub_home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = stub_home.data_dir / "projects.md"
+    original_is_file = Path.is_file
+
+    def _deny_probe(self: Path) -> bool:
+        if self == registry:
+            raise PermissionError("permission denied")
+        return original_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _deny_probe)
+    assert len(load_projects(stub_home.data_dir)) == 6
+
+    original_read_text = Path.read_text
+
+    def _deny_read(self: Path, *args: object, **kwargs: object) -> str:
+        if self == registry:
+            raise PermissionError("permission denied")
+        return original_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _deny_read)
+    assert load_projects(stub_home.data_dir) == ()
 
 
 def test_normalize_repo_to_project() -> None:

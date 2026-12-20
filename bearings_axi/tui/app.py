@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+from collections.abc import Callable
 
 from textual import events, work
 from textual.app import App, ComposeResult
@@ -202,6 +203,17 @@ class BearingsApp(App[int]):
         self._update_status_bar()
         self._run_snapshot_worker()
 
+    def _is_app_live(self) -> bool:
+        return self.is_running and not self._exit
+
+    def _dispatch_refresh(self, callback: Callable[..., object], *args: object) -> None:
+        if not self._is_app_live():
+            return
+        try:
+            self.call_from_thread(callback, *args)
+        except RuntimeError:
+            return
+
     @work(thread=True)
     def _run_snapshot_worker(self) -> None:
         try:
@@ -219,13 +231,15 @@ class BearingsApp(App[int]):
             )
             board = build_board(snapshot, projects, task_meta=task_meta)
             now_str = _dt.datetime.now().strftime("%H:%M:%S")
-            self.call_from_thread(self._on_refresh_success, board, now_str)
+            self._dispatch_refresh(self._on_refresh_success, board, now_str)
         except CliError as exc:
-            self.call_from_thread(self._on_refresh_failure, exc.message)
+            self._dispatch_refresh(self._on_refresh_failure, exc.message)
         except Exception as exc:
-            self.call_from_thread(self._on_refresh_failure, str(exc))
+            self._dispatch_refresh(self._on_refresh_failure, str(exc))
 
     def _on_refresh_success(self, board: BoardView, now_str: str) -> None:
+        if not self._is_app_live():
+            return
         self._last_good_board = board
         self._last_good_time = now_str
         self._refresh_in_flight = False
@@ -238,6 +252,8 @@ class BearingsApp(App[int]):
             self.trigger_refresh()
 
     def _on_refresh_failure(self, message: str) -> None:
+        if not self._is_app_live():
+            return
         self._refresh_in_flight = False
         banner = self.query_one("#error-banner", Static)
         if self._last_good_board is not None and self._last_good_time:

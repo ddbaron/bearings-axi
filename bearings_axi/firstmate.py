@@ -141,7 +141,11 @@ def resolve_home(
         )
 
     fm_home = _resolve_path(raw_home, "Firstmate home", home_help)
-    if not fm_home.is_dir():
+    try:
+        home_is_dir = fm_home.is_dir()
+    except (OSError, ValueError):
+        home_is_dir = False
+    if not home_is_dir:
         raise failure(
             f"Firstmate home directory does not exist: {fm_home}",
             ["bearings-axi doctor --home /path/to/firstmate"],
@@ -175,12 +179,20 @@ def _child_env(config: HomeConfig) -> dict[str, str]:
 
 
 def _script_command(script: Path, args: list[str]) -> list[str]:
-    if not script.is_file():
+    try:
+        is_file = script.is_file()
+        executable = is_file and os.access(script, os.X_OK)
+    except (OSError, ValueError) as exc:
+        raise failure(
+            f"Could not inspect Firstmate script {script}: {exc}",
+            ["bearings-axi doctor", "bearings-axi board --fm-root /path/to/firstmate"],
+        ) from exc
+    if not is_file:
         raise failure(
             f"Required Firstmate script not found: {script}",
             ["bearings-axi doctor", "bearings-axi board --fm-root /path/to/firstmate"],
         )
-    if os.access(script, os.X_OK):
+    if executable:
         return [str(script), *args]
     return ["bash", str(script), *args]
 
@@ -196,17 +208,23 @@ def _run_script(
 ) -> tuple[int, str, str]:
     script = config.bin_dir / script_name
     cmd = _script_command(script, args)
-    proc = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=_child_env(config),
-        start_new_session=(os.name == "posix"),
-    )
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_child_env(config),
+            start_new_session=(os.name == "posix"),
+        )
+    except (OSError, ValueError) as exc:
+        raise failure(
+            f"Could not start Firstmate script {script}: {exc}",
+            ["bearings-axi doctor", "bearings-axi board --fm-root /path/to/firstmate"],
+        ) from exc
     if tracker is not None:
         tracker.register(proc)
     try:

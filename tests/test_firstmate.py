@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -224,6 +225,37 @@ def test_path_resolution_and_scout_report_read_errors(
     with pytest.raises(CliError) as exc_read:
         read_scout_report(config, "data/call-design-1/report.md")
     assert "Could not read scout report" in exc_read.value.message
+
+
+def test_script_probe_and_spawn_errors_become_cli_errors(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    snapshot_script = config.bin_dir / "fm-bearings-snapshot.sh"
+    original_is_file = Path.is_file
+
+    def _deny_probe(self: Path) -> bool:
+        if self == snapshot_script:
+            raise PermissionError("permission denied")
+        return original_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _deny_probe)
+    with pytest.raises(CliError) as exc_probe:
+        fetch_snapshot(config)
+    assert exc_probe.value.exit_code == ExitCode.FAILURE
+    assert "Could not inspect Firstmate script" in exc_probe.value.message
+    assert exc_probe.value.help_lines
+    monkeypatch.setattr(Path, "is_file", original_is_file)
+
+    def _fail_popen(*args: object, **kwargs: object):
+        raise OSError("exec format error")
+
+    monkeypatch.setattr(subprocess, "Popen", _fail_popen)
+    with pytest.raises(CliError) as exc_spawn:
+        fetch_snapshot(config)
+    assert exc_spawn.value.exit_code == ExitCode.FAILURE
+    assert "Could not start Firstmate script" in exc_spawn.value.message
+    assert exc_spawn.value.help_lines
 
 
 def test_scout_report_bounds_and_traversal_guard(stub_home: StubHome) -> None:

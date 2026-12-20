@@ -341,11 +341,15 @@ def cmd_doctor(cmd: ParsedCommand) -> int:
     )
     scripts_ok = True
     for name in required_scripts:
-        present = (config.bin_dir / name).is_file()
+        script_path = config.bin_dir / name
+        try:
+            present = script_path.is_file()
+        except (OSError, ValueError):
+            present = False
         checks[name] = "ok" if present else "missing"
         if not present:
             scripts_ok = False
-            problems.append(f"Missing required Firstmate script: {config.bin_dir / name}")
+            problems.append(f"Missing required Firstmate script: {script_path}")
 
     jq_path = shutil.which("jq")
     checks["jq"] = jq_path or "missing"
@@ -358,7 +362,11 @@ def cmd_doctor(cmd: ParsedCommand) -> int:
         problems.append("tasks-axi is not installed or not on PATH.")
 
     projects_file = config.data_dir / "projects.md"
-    checks["projects_registry"] = "ok" if projects_file.is_file() else "absent"
+    try:
+        projects_present = projects_file.is_file()
+    except (OSError, ValueError):
+        projects_present = False
+    checks["projects_registry"] = "ok" if projects_present else "absent"
 
     away_posture = "present"
     snapshot_ok = False

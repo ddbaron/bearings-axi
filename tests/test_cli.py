@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 import toon_format
@@ -10,6 +11,7 @@ import toon_format
 from bearings_axi._entry import main as entry_main
 from bearings_axi._version import VERSION
 from bearings_axi.cli import main as cli_main
+from bearings_axi.cli import parse_subcommand_args
 
 from .conftest import StubHome
 
@@ -76,6 +78,65 @@ def test_timeout_rejects_nonfinite_and_nonpositive(
         assert "Invalid --timeout value" in decoded["error"]
         assert isinstance(decoded["help"], list)
     assert stub_home.read_calls() == []
+
+
+def test_cli_option_requires_value_before_next_flag(
+    stub_home: StubHome, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stub_home.clear_calls()
+    cases = [
+        ["decide", "call-design-1", "--answer", "--release", "--home", str(stub_home.root)],
+        [
+            "defer",
+            "call-design-1",
+            "--until",
+            "--reason",
+            "later",
+            "--home",
+            str(stub_home.root),
+        ],
+        ["board", "--project", "--json", "--home", str(stub_home.root)],
+        ["tui", "--refresh", "--all-decisions", "--home", str(stub_home.root)],
+    ]
+    for argv in cases:
+        rc = cli_main(argv)
+        assert rc == 2
+        decoded = toon_format.decode(capsys.readouterr().out)
+        assert "requires a value" in decoded["error"]
+        assert isinstance(decoded["help"], list)
+    assert stub_home.read_calls() == []
+
+    parsed = parse_subcommand_args("board", ["--project=--dash"])
+    assert parsed.options["project"] == "--dash"
+
+
+def test_cli_script_probe_errors_are_structured(
+    stub_home: StubHome,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    snapshot_script = stub_home.bin_dir / "fm-bearings-snapshot.sh"
+    projects_file = stub_home.data_dir / "projects.md"
+    original_is_file = Path.is_file
+
+    def _deny_probe(self: Path) -> bool:
+        if self in {snapshot_script, projects_file}:
+            raise PermissionError("permission denied")
+        return original_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _deny_probe)
+    rc_board = cli_main(["board", "--home", str(stub_home.root)])
+    assert rc_board == 1
+    decoded_board = toon_format.decode(capsys.readouterr().out)
+    assert "Could not inspect Firstmate script" in decoded_board["error"]
+    assert isinstance(decoded_board["help"], list)
+
+    rc_doc = cli_main(["doctor", "--home", str(stub_home.root)])
+    assert rc_doc == 1
+    decoded_doc = toon_format.decode(capsys.readouterr().out)
+    assert decoded_doc["checks"]["fm-bearings-snapshot.sh"] == "missing"
+    assert decoded_doc["checks"]["projects_registry"] == "absent"
+    assert decoded_doc["checks"]["snapshot"] == "skipped (missing scripts)"
 
 
 def test_adaptive_bare_command_non_tty_prints_toon(

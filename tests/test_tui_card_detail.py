@@ -201,6 +201,46 @@ def test_tui_card_detail_dismissed_worker_skips_followup_queries(
     asyncio.run(_run())
 
 
+def test_tui_card_detail_unexpected_detail_error_shows_notice(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    def _boom_fetch(*args, **kwargs):
+        raise PermissionError("script permission denied")
+
+    def _boom_hold(*args, **kwargs):
+        raise PermissionError("hold permission denied")
+
+    monkeypatch.setattr(card_detail_module, "fetch_task_detail", _boom_fetch)
+    monkeypatch.setattr(card_detail_module, "check_hold_open", _boom_hold)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+            notice = app.screen.query_one("#card-notice", Static)
+            for _ in range(50):
+                if notice.has_class("visible"):
+                    break
+                await pilot.pause(0.02)
+            assert notice.has_class("visible")
+            assert notice.has_class("error")
+            assert "script permission denied" in str(notice.render())
+            visible_buttons = [
+                btn.id for btn in app.screen.query("#card-actions Button") if btn.display
+            ]
+            assert visible_buttons == ["btn-report", "btn-close"]
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+    asyncio.run(_run())
+
+
 def test_tui_card_detail_size_guard_blocks_non_dismiss_actions(stub_home: StubHome) -> None:
     config = resolve_home(str(stub_home.root))
 

@@ -287,6 +287,9 @@ class CardDetailModal(ModalScreen[bool]):
             else:
                 notice = f"Live detail unavailable ({exc.message}); showing snapshot data."
                 notice_is_error = True
+        except Exception as exc:
+            notice = f"Live detail unavailable ({exc}); showing snapshot data."
+            notice_is_error = True
 
         if not self._is_screen_attached():
             return
@@ -296,7 +299,7 @@ class CardDetailModal(ModalScreen[bool]):
         if self._is_decision_card():
             try:
                 can_decide = check_hold_open(self._config, c.id, tracker=self._tracker)
-            except CliError:
+            except Exception:
                 can_decide = False
             if can_decide and self._is_screen_attached():
                 reconcile_bound = check_binding(

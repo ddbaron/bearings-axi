@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -166,6 +167,37 @@ def test_read_recurring_report_bounds_and_missing(stub_home: StubHome) -> None:
 
     empty_content, empty_trunc, empty_err = read_recurring_report(config, "")
     assert (empty_content, empty_trunc, empty_err) == ("", False, "")
+
+
+def test_recurring_file_probe_errors_return_calm_notices(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    toml_path = config.data_dir / "recurring.toml"
+    report_path = config.data_dir / "job-report.md"
+    report_path.write_text("ok\n", encoding="utf-8")
+    original_is_file = Path.is_file
+
+    def _deny_toml_probe(self: Path) -> bool:
+        if self == toml_path:
+            raise PermissionError("permission denied")
+        return original_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _deny_toml_probe)
+    loaded = load_recurring_jobs(config)
+    assert loaded.jobs == ()
+    assert "Could not parse data/recurring.toml" in loaded.notice
+
+    def _deny_report_probe(self: Path) -> bool:
+        if self == report_path:
+            raise PermissionError("permission denied")
+        return original_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _deny_report_probe)
+    content, truncated, err = read_recurring_report(config, "data/job-report.md")
+    assert content == ""
+    assert truncated is False
+    assert "Could not read report file" in err
 
 
 def test_load_recurring_jobs_non_utf8_and_unresolvable_paths(stub_home: StubHome) -> None:

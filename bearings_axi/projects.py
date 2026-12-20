@@ -112,11 +112,9 @@ def parse_projects_text(text: str) -> tuple[ProjectEntry, ...]:
 def load_projects(data_dir: Path) -> tuple[ProjectEntry, ...]:
     """Read data/projects.md if present; return empty tuple when absent."""
     registry = data_dir / "projects.md"
-    if not registry.is_file():
-        return ()
     try:
         text = registry.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    except (OSError, ValueError):
         return ()
     return parse_projects_text(text)
 

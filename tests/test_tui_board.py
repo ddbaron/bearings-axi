@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
 from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, Static
@@ -81,6 +82,45 @@ def test_tui_single_flight_coalesces_overlapping_refreshes(stub_home: StubHome) 
             ]
             # Initial + 1 coalesced follow-up = 2 (never 5 stacked!)
             assert len(snap_calls) == 2
+
+    asyncio.run(_run())
+
+
+def test_tui_refresh_worker_does_not_dispatch_after_quit(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    posted: list[str] = []
+    original_call = BearingsApp.call_from_thread
+
+    def _capture(self, callback, *args, **kwargs):
+        name = getattr(callback, "__name__", "")
+        if self._exit and name in {"_on_refresh_success", "_on_refresh_failure"}:
+            posted.append(name)
+            return None
+        return original_call(self, callback, *args, **kwargs)
+
+    monkeypatch.setattr(BearingsApp, "call_from_thread", _capture)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            stub_home.configure(snapshot_delay=0.2)
+            stub_home.clear_calls()
+            app.trigger_refresh()
+            for _ in range(50):
+                if any(
+                    call["script"] == "fm-bearings-snapshot.sh" for call in stub_home.read_calls()
+                ):
+                    break
+                await pilot.pause(0.02)
+            assert any(
+                call["script"] == "fm-bearings-snapshot.sh" for call in stub_home.read_calls()
+            )
+            app.action_quit_app()
+            await asyncio.sleep(0.5)
+            assert posted == []
 
     asyncio.run(_run())
 

@@ -170,7 +170,7 @@ def parse_subcommand_args(name: str, args: Sequence[str]) -> ParsedCommand:
                 i += 1
                 continue
             if body in value_opts:
-                if i + 1 >= len(args):
+                if i + 1 >= len(args) or args[i + 1].startswith("--"):
                     raise usage_error(
                         f"Option --{body} requires a value.",
                         [f"{PROG} {name} --help"],

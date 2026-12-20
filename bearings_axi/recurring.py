@@ -77,7 +77,14 @@ def load_recurring_jobs(
 ) -> RecurringLoadResult:
     """Load and parse data/recurring.toml read-only, never raising on missing or malformed files."""
     toml_path = config.data_dir / "recurring.toml"
-    if not toml_path.is_file():
+    try:
+        toml_is_file = toml_path.is_file()
+    except (OSError, ValueError):
+        return RecurringLoadResult(
+            jobs=(),
+            notice="Could not parse data/recurring.toml; check TOML syntax.",
+        )
+    if not toml_is_file:
         return RecurringLoadResult(
             jobs=(),
             notice="No recurring jobs file found (data/recurring.toml).",
@@ -168,12 +175,16 @@ def read_recurring_report(
         return "", False, f"Could not read report file: {report_path}"
     if resolved is None:
         return "", False, ""
-    if not resolved.is_file():
+    try:
+        report_is_file = resolved.is_file()
+    except (OSError, RuntimeError, ValueError):
+        return "", False, f"Could not read report file: {report_path}"
+    if not report_is_file:
         return "", False, f"Report file not found: {report_path}"
     try:
         with resolved.open("rb") as handle:
             raw = handle.read(max_bytes + 1)
-    except OSError:
+    except (OSError, ValueError):
         return "", False, f"Could not read report file: {report_path}"
     truncated = len(raw) > max_bytes
     if truncated:
