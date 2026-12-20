@@ -41,9 +41,11 @@ from .layout import (
 
 
 def _move_button_focus(screen: ModalScreen[object], container_id: str, delta: int) -> None:
-    """Move focus between enabled Button widgets inside container_id."""
+    """Move focus between visible, enabled Button widgets inside container_id."""
     buttons = [
-        btn for btn in screen.query_one(f"#{container_id}").query(Button) if not btn.disabled
+        btn
+        for btn in screen.query_one(f"#{container_id}").query(Button)
+        if not btn.disabled and btn.display
     ]
     if not buttons:
         return
@@ -53,6 +55,27 @@ def _move_button_focus(screen: ModalScreen[object], container_id: str, delta: in
         buttons[(idx + delta) % len(buttons)].focus()
     else:
         buttons[0 if delta >= 0 else -1].focus()
+
+
+def _format_card_header(task_id: str, title: str | None) -> str:
+    """Format the card detail header without duplicating task_id as title."""
+    clean_title = (title or "").strip()
+    if not clean_title or clean_title == task_id:
+        return task_id
+    return f"{task_id}: {clean_title}"
+
+
+def _is_missing_task_error(message: str) -> bool:
+    """Return True when a live task detail error indicates a missing backlog row."""
+    lower = message.lower()
+    if "script not found" in lower:
+        return False
+    return (
+        "not found in this backlog" in lower
+        or "task not found" in lower
+        or "no such task" in lower
+        or ("could not load task" in lower and "not found" in lower)
+    )
 
 
 class ScoutReportModal(ModalScreen[None]):
@@ -343,6 +366,13 @@ class CardDetailModal(ModalScreen[bool]):
         margin-bottom: 1;
     }
     #card-notice {
+        display: none;
+        color: $text-muted;
+    }
+    #card-notice.visible {
+        display: block;
+    }
+    #card-notice.error {
         color: $warning;
     }
     #card-scroll {
@@ -359,8 +389,12 @@ class CardDetailModal(ModalScreen[bool]):
         margin-right: 1;
     }
     #reconcile-hint {
+        display: none;
         color: $text-muted;
         margin-top: 1;
+    }
+    #reconcile-hint.visible {
+        display: block;
     }
     #modal-too-small {
         display: none;
@@ -406,6 +440,13 @@ class CardDetailModal(ModalScreen[bool]):
     def _needs_live_detail(self) -> bool:
         return self._card.owner == "(main)" and not self._card.is_warning
 
+    def _is_decision_card(self) -> bool:
+        return (
+            self._card.column == COLUMN_CAPTAINS_CALL
+            and self._card.owner == "(main)"
+            and not self._card.is_warning
+        )
+
     def compose(self) -> ComposeResult:
         c = self._card
         initial_body = (
@@ -414,16 +455,17 @@ class CardDetailModal(ModalScreen[bool]):
             else self._render_snapshot_fallback()
         )
         with Vertical(id="card-dialog"):
-            yield Static(f"{c.id}: {c.title}", id="card-title", markup=False)
+            yield Static(_format_card_header(c.id, c.title), id="card-title", markup=False)
             yield Static(self._format_meta(), id="card-meta", markup=False)
             yield Static("", id="card-notice", markup=False)
             with VerticalScroll(id="card-scroll"):
                 yield Static(initial_body, id="card-body", markup=False)
             with Horizontal(id="card-actions"):
-                yield Button("Answer [a]", id="btn-answer", variant="primary", disabled=True)
-                yield Button("Answer & Release [r]", id="btn-release", disabled=True)
-                yield Button("Defer [d]", id="btn-defer", disabled=True)
-                yield Button("Request Reconcile [c]", id="btn-reconcile", disabled=True)
+                if self._is_decision_card():
+                    yield Button("Answer [a]", id="btn-answer", variant="primary", disabled=True)
+                    yield Button("Answer & Release [r]", id="btn-release", disabled=True)
+                    yield Button("Defer [d]", id="btn-defer", disabled=True)
+                    yield Button("Request Reconcile [c]", id="btn-reconcile", disabled=True)
                 if c.report_path:
                     yield Button("View Report [v]", id="btn-report")
                 yield Button("Close [q/Esc]", id="btn-close")
@@ -476,15 +518,20 @@ class CardDetailModal(ModalScreen[bool]):
         if c.owner != "(main)" or c.is_warning:
             return
         notice = ""
+        notice_is_error = False
         detail: TaskDetail | None = None
         try:
             detail = fetch_task_detail(self._config, c.id, tracker=self._tracker)
         except CliError as exc:
-            notice = f"Live detail unavailable ({exc.message}); showing snapshot data."
+            if _is_missing_task_error(exc.message):
+                notice = "No backlog record for this task; showing board data."
+            else:
+                notice = f"Live detail unavailable ({exc.message}); showing snapshot data."
+                notice_is_error = True
 
         can_decide = False
         reconcile_bound = False
-        if c.column == COLUMN_CAPTAINS_CALL:
+        if self._is_decision_card():
             try:
                 can_decide = check_hold_open(self._config, c.id, tracker=self._tracker)
             except CliError:
@@ -495,7 +542,7 @@ class CardDetailModal(ModalScreen[bool]):
                 )
 
         self.app.call_from_thread(
-            self._apply_live_detail, detail, notice, can_decide, reconcile_bound
+            self._apply_live_detail, detail, notice, notice_is_error, can_decide, reconcile_bound
         )
 
     def _format_live_detail(self, detail: TaskDetail) -> str:
@@ -540,6 +587,7 @@ class CardDetailModal(ModalScreen[bool]):
         self,
         detail: TaskDetail | None,
         notice: str,
+        notice_is_error: bool,
         can_decide: bool,
         reconcile_bound: bool,
     ) -> None:
@@ -547,30 +595,50 @@ class CardDetailModal(ModalScreen[bool]):
         self._can_decide = can_decide
         self._reconcile_bound = reconcile_bound
 
+        notice_widget = self.query_one("#card-notice", Static)
         if notice:
-            self.query_one("#card-notice", Static).update(notice)
+            notice_widget.update(notice)
+            notice_widget.add_class("visible")
+            notice_widget.set_class(notice_is_error, "error")
+        else:
+            notice_widget.update("")
+            notice_widget.remove_class("visible")
+            notice_widget.remove_class("error")
 
         if detail is not None:
             if detail.title:
-                self.query_one("#card-title", Static).update(f"{self._card.id}: {detail.title}")
+                self.query_one("#card-title", Static).update(
+                    _format_card_header(self._card.id, detail.title)
+                )
             self.query_one("#card-meta", Static).update(self._format_meta(detail))
             self.query_one("#card-body", Static).update(self._format_live_detail(detail))
         else:
             self.query_one("#card-body", Static).update(self._render_snapshot_fallback())
 
-        self.query_one("#btn-answer", Button).disabled = not can_decide
-        self.query_one("#btn-release", Button).disabled = not can_decide
-        self.query_one("#btn-defer", Button).disabled = not can_decide
-        self.query_one("#btn-reconcile", Button).disabled = not (can_decide and reconcile_bound)
+        if self._is_decision_card():
+            for bid in ("#btn-answer", "#btn-release", "#btn-defer"):
+                btn = self.query_one(bid, Button)
+                btn.display = can_decide
+                btn.disabled = not can_decide
+            rec_btn = self.query_one("#btn-reconcile", Button)
+            rec_btn.display = can_decide
+            rec_btn.disabled = not (can_decide and reconcile_bound)
 
-        hint = self.query_one("#reconcile-hint", Static)
-        if can_decide and not reconcile_bound:
-            hint.update(
-                f"Reconcile disabled: bind once with "
-                f"`fm-captain-hold.sh bind {RECONCILE_SOURCE_ID} --any-origin`."
-            )
-        elif can_decide and reconcile_bound:
-            hint.update("Reconcile note: Firstmate picks up reconcile requests on its next check.")
+            hint = self.query_one("#reconcile-hint", Static)
+            if can_decide and not reconcile_bound:
+                hint.update(
+                    f"Reconcile disabled: bind once with "
+                    f"`fm-captain-hold.sh bind {RECONCILE_SOURCE_ID} --any-origin`."
+                )
+                hint.add_class("visible")
+            elif can_decide and reconcile_bound:
+                hint.update(
+                    "Reconcile note: Firstmate picks up reconcile requests on its next check."
+                )
+                hint.add_class("visible")
+            else:
+                hint.update("")
+                hint.remove_class("visible")
 
     def _open_decision_modal(self, mode: str) -> None:
         if not self._can_decide:
@@ -653,7 +721,10 @@ class CardDetailModal(ModalScreen[bool]):
         try:
             content, truncated = read_scout_report(self._config, self._card.report_path)
         except CliError as exc:
-            self.query_one("#card-notice", Static).update(exc.message)
+            notice_widget = self.query_one("#card-notice", Static)
+            notice_widget.update(exc.message)
+            notice_widget.add_class("visible")
+            notice_widget.add_class("error")
             return
         self.app.push_screen(ScoutReportModal(self._card.id, content, truncated))
 

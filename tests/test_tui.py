@@ -512,3 +512,114 @@ def test_tui_small_terminal_card_detail_and_projects_modals(stub_home: StubHome)
             assert not isinstance(app.screen, ProjectsModal)
 
     asyncio.run(_run())
+
+
+def test_tui_underway_card_missing_backlog_note_header_dedup_and_close_only(
+    stub_home: StubHome,
+) -> None:
+    snap = json.loads((FIXTURES_DIR / "real_shape_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = []
+    snap["in_flight"] = [
+        {
+            "id": "tp2604-v1-build",
+            "kind": "ship",
+            "state": "done",
+            "repo": "alpha-service",
+            "name": "tp2604-v1-build",
+            "doing": "Awaiting local landing",
+        }
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(snap),
+        tasks_rc=1,
+        tasks_stderr='error: "Task \\"tp2604-v1-build\\" not found in this backlog"',
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            # Wait for live detail worker to finish applying fallback notice
+            notice = app.screen.query_one("#card-notice", Static)
+            for _ in range(30):
+                if notice.has_class("visible"):
+                    break
+                await pilot.pause(0.05)
+
+            # 1) Calm note without raw error text or escaped quotes
+            notice_text = str(notice.render())
+            assert notice_text == "No backlog record for this task; showing board data."
+            assert not notice.has_class("error")
+            assert '\\"' not in notice_text
+            assert "Could not load task" not in notice_text
+
+            # 2) Header shows id once when title repeats id
+            title_text = str(app.screen.query_one("#card-title", Static).render())
+            assert title_text == "tp2604-v1-build"
+
+            # 3) Non-decision Underway card shows only Close (no Answer/Release/Defer/Reconcile)
+            action_buttons = [btn.id for btn in app.screen.query("#card-actions Button")]
+            assert action_buttons == ["btn-close"]
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+
+    asyncio.run(_run())
+
+
+def test_tui_card_detail_unexpected_error_preserves_message_and_closed_hold_hides_actions(
+    stub_home: StubHome,
+) -> None:
+    snap = json.loads((FIXTURES_DIR / "real_shape_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = [
+        {
+            "id": "call-alpha-1",
+            "key": "call-alpha-1",
+            "verb": "decide",
+            "summary": "Confirm alpha rollout window",
+            "question": "Ship tonight?",
+            "owner": "(main)",
+        }
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(snap),
+        tasks_rc=1,
+        tasks_stderr="database lock timeout",
+        open_hold_ids=[],
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            notice = app.screen.query_one("#card-notice", Static)
+            for _ in range(30):
+                if notice.has_class("visible"):
+                    break
+                await pilot.pause(0.05)
+
+            # Unexpected error keeps real error text and error styling
+            notice_text = str(notice.render())
+            assert notice.has_class("error")
+            assert "database lock timeout" in notice_text
+
+            # When hold is no longer open, decision buttons are hidden and only Close stays visible
+            visible_buttons = [
+                btn.id for btn in app.screen.query("#card-actions Button") if btn.display
+            ]
+            assert visible_buttons == ["btn-close"]
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+
+    asyncio.run(_run())
