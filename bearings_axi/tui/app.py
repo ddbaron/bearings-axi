@@ -289,7 +289,7 @@ class BearingsApp(App[int]):
     def _focus_current_card(self) -> None:
         # Don't steal focus while typing in the visible filter box
         filter_input = self.query_one("#filter-input", Input)
-        if filter_input.has_class("visible") and filter_input.has_focus:
+        if filter_input.has_class("visible") and self.focused is filter_input:
             return
         col = self._column_widget(self._selected_col)
         if col.cards:
@@ -417,6 +417,8 @@ class BearingsApp(App[int]):
             if not event.value.strip():
                 event.input.remove_class("visible")
                 event.input.disabled = True
+            else:
+                self.set_focus(None)
             self._focus_current_card()
 
     def on_key(self, event) -> None:

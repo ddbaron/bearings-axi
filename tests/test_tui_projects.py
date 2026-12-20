@@ -11,7 +11,7 @@ from textual.widgets import Button, Input, ListView, Static
 from bearings_axi.firstmate import resolve_home
 from bearings_axi.tui.app import BearingsApp
 from bearings_axi.tui.layout import projects_modal_min_size
-from bearings_axi.tui.modals import ProjectsModal
+from bearings_axi.tui.modals import CardDetailModal, ProjectsModal
 from bearings_axi.tui.widgets import KanbanCard, KanbanColumn
 
 from .conftest import StubHome
@@ -40,6 +40,37 @@ def test_tui_projects_drawer_and_filter(stub_home: StubHome) -> None:
             underway = app.query_one("#col-underway", KanbanColumn)
             assert len(underway.cards) == 1
             assert underway.cards[0].card.id == "bearings-axi-v1"
+
+    asyncio.run(_run())
+
+
+def test_tui_filter_submit_blurs_input_and_keeps_query(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("slash")
+            await pilot.pause(0.05)
+            inp = app.query_one("#filter-input", Input)
+            inp.value = "bearings-axi-v1"
+            await pilot.pause(0.1)
+            await pilot.press("enter")
+            await pilot.pause(0.1)
+            assert inp.has_class("visible")
+            assert not inp.has_focus
+            assert app._query_filter == "bearings-axi-v1"
+            assert isinstance(app.focused, KanbanCard)
+            assert app.focused.card.id == "bearings-axi-v1"
+
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert inp.value == "bearings-axi-v1"
+            assert app._query_filter == "bearings-axi-v1"
+            await pilot.press("enter")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, CardDetailModal)
 
     asyncio.run(_run())
 
