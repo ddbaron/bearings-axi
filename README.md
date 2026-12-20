@@ -1,2 +1,73 @@
 # bearings-axi
-Terminal kanban board for Firstmate projects and tasks, built to the AXI standard
+
+Terminal Kanban TUI and AXI-compliant CLI for visualizing [Firstmate](https://github.com/ddbaron/firstmate) projects and tasks, inspecting full task details, and recording captain decisions without interfering with live Firstmate operations.
+
+## Features
+
+- **4-Column Kanban Board** matching Firstmate's canonical Bearings sections:
+  1. **Captain's Call** (`decisions_open` + deduplicated `contributions.captain`)
+  2. **Underway** (`in_flight` workers and active secondmate children)
+  3. **Charted Next** (`gates` with `WARNING` / `NEEDS REPAIR` items pinned at top)
+  4. **Recently Landed** (`landed` completions across homes)
+- **Adaptive CLI / TUI:** Bare `bearings-axi` launches the interactive Textual TUI on a TTY and prints a compact TOON board when piped or non-TTY. `bearings-axi board` always prints TOON; `bearings-axi tui` always opens the TUI (exit `2` when not a TTY).
+- **Safe Decision Routing:** Records captain answers (`Answer`, `Answer & Release`), deferrals (`Defer --until YYYY-MM-DD`), and optional reconcile requests (`Request Reconcile` when `bearings-tui` is bound) exclusively through `bin/fm-captain-hold.sh`.
+- **Non-Interference Guarantee:** Never acquires `state/.lock`, never touches `state/.wake-queue`, watchers, worker inboxes, or `data/backlog.md`. Single-flight background auto-refresh (default 60s, `--refresh 0` to disable, min 15s) retains the last-good board on refresh failure and cleans up subprocess groups on timeout or exit.
+
+## Installation
+
+```sh
+pip install -e .
+```
+
+Requires Python 3.11+.
+
+## Quick Start
+
+```sh
+# Open the interactive TUI (or print TOON when piped)
+bearings-axi
+
+# Explicitly open the TUI with custom refresh cadence (0 disables auto-refresh)
+bearings-axi tui --refresh 60
+bearings-axi tui --refresh 0
+
+# Non-interactive AXI commands
+bearings-axi doctor
+bearings-axi board
+bearings-axi board --project bearings-axi --all-decisions
+bearings-axi show <task-id> --full
+bearings-axi decide <task-id> --answer "Option A: Python + Textual"
+bearings-axi defer <task-id> --until 2026-12-31 --reason "Revisit after launch"
+bearings-axi projects
+```
+
+## TUI Keybindings
+
+| Key | Action |
+| --- | --- |
+| `h` / `l` or `←` / `→` | Move between columns |
+| `j` / `k` or `↑` / `↓` | Move between cards |
+| `Enter` | Open card detail modal |
+| `/` | Filter cards by project, repo, id, or title |
+| `p` | Open Projects drawer / picker |
+| `H` | Cycle home filter (`All homes`, `(main)`, secondmates) |
+| `a` | Toggle `--all-decisions` |
+| `r` | Manual refresh (coalesced single-flight) |
+| `q` | Quit |
+
+Inside a card detail modal (for open `(main)` Captain's Call cards):
+- `a`: Answer (close)
+- `r`: Answer & Release
+- `d`: Defer (`--until YYYY-MM-DD`)
+- `c`: Request Reconcile (enabled when `bearings-tui` is bound)
+- `v`: Preview linked scout report (read-only)
+- `Esc`: Close modal
+
+## Environment Variables
+
+- `FM_HOME`: Firstmate home directory (overridden by `--home`)
+- `FM_ROOT_OVERRIDE`: Firstmate installation root containing `bin/fm-*.sh` (overridden by `--fm-root`)
+
+## License
+
+MIT

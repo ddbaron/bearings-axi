@@ -1,0 +1,22 @@
+{
+  "schema": "fm-bearings.v1",
+  "home": "test-home/firstmate",
+  "generated": "2026-12-20T14:10:00Z",
+  "prs": "omitted",
+  "contributions": {
+    "known": 4,
+    "checked": 4,
+    "complete": true,
+    "proven_clear": true,
+    "captain": []
+  },
+  "in_flight": [],
+  "secondmates": [],
+  "secondmate_reconcile": [],
+  "decisions_open": [],
+  "landed": [],
+  "gates": [],
+  "reports": [],
+  "recorded_prs": [],
+  "omitted": []
+}
