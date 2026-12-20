@@ -441,6 +441,7 @@ def filter_board(
     proj_lower = project.strip().lower() if project else None
     owner_clean = owner.strip() if owner else None
     query_lower = query.strip().lower() if query else None
+    has_filter = bool(proj_lower or owner_clean or query_lower or column)
 
     def _matches(card: Card) -> bool:
         if proj_lower:
@@ -491,11 +492,14 @@ def filter_board(
         projects=board.projects,
         recorded_prs=board.recorded_prs,
         reports=board.reports,
+        is_filtered=board.is_filtered or has_filter,
     )
 
 
 def empty_state_message(board: BoardView, column: str) -> str:
     """Canonical definitive empty-state string for each Kanban column."""
+    if board.is_filtered:
+        return "No cards match the current filters"
     if column == COLUMN_CAPTAINS_CALL:
         if board.proven_clear:
             return "Nothing needs your action right now"
@@ -545,7 +549,7 @@ def board_to_document(board: BoardView) -> dict[str, object]:
         "charted_next": charted_rows,
         "landed": landed_rows,
     }
-    if not captains_rows:
+    if not captains_rows and not board.is_filtered:
         doc["captains_call_status"] = empty_state_message(board, COLUMN_CAPTAINS_CALL)
     if warning_rows:
         doc["warnings"] = warning_rows

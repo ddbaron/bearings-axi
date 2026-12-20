@@ -88,6 +88,54 @@ def test_empty_fleet_proven_clear_vs_unclear() -> None:
     )
 
 
+def test_filtered_boards_use_filtered_empty_state_not_fleet_status() -> None:
+    board = build_board(load_fixture_json("active_fleet.json"), _sample_projects())
+
+    unfiltered_doc = board_to_document(board)
+    assert unfiltered_doc["captains_call"]
+    assert "captains_call_status" not in unfiltered_doc
+
+    clear_doc = board_to_document(build_board(load_fixture_json("empty_clear.json")))
+    assert clear_doc["captains_call_status"] == "Nothing needs your action right now"
+    unclear_doc = board_to_document(build_board(load_fixture_json("empty_unclear.json")))
+    assert unclear_doc["captains_call_status"] == "No decisions recorded (coverage: 2/5 checked)"
+
+    column_filtered = filter_board(board, column=COLUMN_UNDERWAY)
+    assert column_filtered.is_filtered is True
+    column_doc = board_to_document(column_filtered)
+    assert column_doc["captains_call"] == []
+    assert "captains_call_status" not in column_doc
+    assert column_doc["underway"]
+    assert empty_state_message(column_filtered, COLUMN_CAPTAINS_CALL) == (
+        "No cards match the current filters"
+    )
+    assert empty_state_message(column_filtered, COLUMN_CHARTED_NEXT) == (
+        "No cards match the current filters"
+    )
+
+    project_filtered = filter_board(board, project="bearings-axi")
+    assert project_filtered.is_filtered is True
+    project_doc = board_to_document(project_filtered)
+    assert project_doc["captains_call"] == []
+    assert "captains_call_status" not in project_doc
+    assert project_doc["underway"]
+
+    owner_filtered = filter_board(board, owner="(nobody)")
+    assert owner_filtered.is_filtered is True
+    owner_doc = board_to_document(owner_filtered)
+    assert "captains_call_status" not in owner_doc
+    assert empty_state_message(owner_filtered, COLUMN_CAPTAINS_CALL) == (
+        "No cards match the current filters"
+    )
+
+    query_filtered = filter_board(board, query="Kanban TUI")
+    assert query_filtered.is_filtered is True
+    query_doc = board_to_document(query_filtered)
+    assert query_doc["captains_call"] == []
+    assert "captains_call_status" not in query_doc
+    assert query_doc["underway"]
+
+
 def test_warnings_pinned_in_charted_next_and_excluded_from_queued_count() -> None:
     board = build_board(load_fixture_json("warnings_fleet.json"))
     assert board.counts[COLUMN_CAPTAINS_CALL] == 0

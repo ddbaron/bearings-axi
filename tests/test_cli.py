@@ -189,6 +189,38 @@ def test_board_project_filter_matches_exact_project(
         assert data[key] == []
 
 
+def test_board_filtered_captain_column_omits_fleet_status(
+    stub_home: StubHome, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rc_column = cli_main(["board", "--home", str(stub_home.root), "--column", "underway", "--json"])
+    assert rc_column == 0
+    column_data = json.loads(capsys.readouterr().out)
+    assert column_data["captains_call"] == []
+    assert column_data["underway"]
+    assert "captains_call_status" not in column_data
+
+    rc_project = cli_main(
+        ["board", "--home", str(stub_home.root), "--project", "example", "--json"]
+    )
+    assert rc_project == 0
+    project_data = json.loads(capsys.readouterr().out)
+    assert project_data["captains_call"] == []
+    assert "captains_call_status" not in project_data
+
+    rc_owner = cli_main(["board", "--home", str(stub_home.root), "--owner", "(nobody)", "--json"])
+    assert rc_owner == 0
+    owner_data = json.loads(capsys.readouterr().out)
+    assert owner_data["captains_call"] == []
+    assert "captains_call_status" not in owner_data
+
+    stub_home.configure(snapshot_fixture="empty_unclear.json")
+    rc_empty = cli_main(["board", "--home", str(stub_home.root), "--json"])
+    assert rc_empty == 0
+    empty_data = json.loads(capsys.readouterr().out)
+    assert empty_data["captains_call"] == []
+    assert empty_data["captains_call_status"] == ("No decisions recorded (coverage: 2/5 checked)")
+
+
 def test_show_truncation_and_full(stub_home: StubHome, capsys: pytest.CaptureFixture[str]) -> None:
     long_body = "x" * 2000
     stub_home.configure(

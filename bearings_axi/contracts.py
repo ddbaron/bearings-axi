@@ -230,6 +230,7 @@ class BoardView:
     projects: tuple[ProjectEntry, ...] = ()
     recorded_prs: Mapping[str, str] = field(default_factory=dict)
     reports: Mapping[str, str] = field(default_factory=dict)
+    is_filtered: bool = False
 
 
 @dataclass(frozen=True)

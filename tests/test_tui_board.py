@@ -193,6 +193,38 @@ def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> No
     asyncio.run(_run())
 
 
+def test_tui_filtered_columns_show_filtered_empty_state(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("slash")
+            await pilot.pause(0.05)
+            inp = app.query_one("#filter-input", Input)
+            inp.value = "Kanban"
+            await pilot.pause(0.1)
+
+            captain = app.query_one("#col-captains_call", KanbanColumn)
+            assert captain.cards == []
+            captain_empty = captain.query_one(".col-empty", Static)
+            assert str(captain_empty.render()) == "No cards match the current filters"
+            charted = app.query_one("#col-charted_next", KanbanColumn)
+            assert charted.cards == []
+            assert str(charted.query_one(".col-empty", Static).render()) == (
+                "No cards match the current filters"
+            )
+            underway = app.query_one("#col-underway", KanbanColumn)
+            assert len(underway.cards) == 1
+
+            await pilot.press("escape")
+            await pilot.pause(0.1)
+            assert len(captain.cards) == 3
+
+    asyncio.run(_run())
+
+
 def test_tui_status_bar_escapes_dynamic_markup(stub_home: StubHome) -> None:
     snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
     snap["home"] = "fleet[/] [bold]home"
