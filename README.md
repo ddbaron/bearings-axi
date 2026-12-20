@@ -1,5 +1,7 @@
 # bearings-axi
 
+[![PyPI](https://img.shields.io/pypi/v/bearings-axi)](https://pypi.org/project/bearings-axi/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Terminal Kanban TUI and AXI-compliant CLI for visualizing [Firstmate](https://github.com/ddbaron/firstmate) projects and tasks, inspecting full task details, and recording captain decisions without interfering with live Firstmate operations.
 
 ## Features
@@ -13,13 +15,25 @@ Terminal Kanban TUI and AXI-compliant CLI for visualizing [Firstmate](https://gi
 - **Safe Decision Routing:** Records captain answers (`Answer`, `Answer & Release`), deferrals (`Defer --until YYYY-MM-DD`), and optional reconcile requests (`Request Reconcile` when `bearings-tui` is bound) exclusively through `bin/fm-captain-hold.sh`.
 - **Non-Interference Guarantee:** Never acquires `state/.lock`, never touches `state/.wake-queue`, watchers, worker inboxes, or `data/backlog.md`. Single-flight background auto-refresh (default 60s, `--refresh 0` to disable, min 15s) retains the last-good board on refresh failure and cleans up subprocess groups on timeout or exit.
 
-## Installation
+## Install
+
+Install with `uv` or `pipx` (Python 3.11+ required). Stable releases are published to [PyPI](https://pypi.org/project/bearings-axi/):
+
+```sh
+uv tool install bearings-axi
+```
+
+or with `pipx`:
+
+```sh
+pipx install bearings-axi
+```
+
+For local development:
 
 ```sh
 pip install -e .
 ```
-
-Requires Python 3.11+.
 
 ## Quick Start
 
