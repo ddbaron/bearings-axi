@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import datetime as _dt
 
-from textual import work
+from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Header, Input, Static
 
 from ..board import build_board, filter_board, project_card_counts
@@ -22,6 +22,7 @@ from ..contracts import (
 )
 from ..firstmate import ProcessTracker, fetch_snapshot
 from ..projects import load_projects
+from .layout import board_min_size, format_too_small_message, is_below_min_size
 from .modals import CardDetailModal, ProjectsModal
 from .widgets import FleetStatusBar, KanbanCard, KanbanColumn
 
@@ -42,6 +43,8 @@ class BearingsApp(App[int]):
         Binding("l", "move_right", "Right", show=False),
         Binding("j", "move_down", "Down", show=False),
         Binding("k", "move_up", "Up", show=False),
+        Binding("g", "move_top", "Top", show=False),
+        Binding("G", "move_bottom", "Bottom", show=False),
         Binding("left", "move_left", "Left", show=False),
         Binding("right", "move_right", "Right", show=False),
         Binding("down", "move_down", "Down", show=False),
@@ -66,6 +69,18 @@ class BearingsApp(App[int]):
     }
     #filter-input.visible {
         display: block;
+    }
+    #board-main {
+        height: 1fr;
+        width: 1fr;
+    }
+    #too-small-view {
+        display: none;
+        width: 100%;
+        height: 1fr;
+        content-align: center middle;
+        text-align: center;
+        padding: 1 2;
     }
     #board-columns {
         height: 1fr;
@@ -101,22 +116,44 @@ class BearingsApp(App[int]):
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
-        yield Static("", id="error-banner", markup=False)
-        yield Input(
-            placeholder="Filter by project, repo, task id, or title (Esc to close)…",
-            id="filter-input",
-            disabled=True,
-        )
-        with Horizontal(id="board-columns"):
-            for idx, col_key in enumerate(VALID_COLUMNS):
-                yield KanbanColumn(col_key, idx)
-        yield FleetStatusBar(id="fleet-status")
+        with Vertical(id="board-main"):
+            yield Static("", id="error-banner", markup=False)
+            yield Input(
+                placeholder="Filter by project, repo, task id, or title (Esc to close)…",
+                id="filter-input",
+                disabled=True,
+            )
+            with Horizontal(id="board-columns"):
+                for idx, col_key in enumerate(VALID_COLUMNS):
+                    yield KanbanColumn(col_key, idx)
+            yield FleetStatusBar(id="fleet-status")
+        yield Static("", id="too-small-view", markup=False)
         yield Footer()
 
     def on_mount(self) -> None:
+        self._update_size_guard(self.size.width, self.size.height)
         self.trigger_refresh()
         if self._refresh_seconds > 0:
             self.set_interval(float(self._refresh_seconds), self.trigger_refresh)
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._update_size_guard(event.size.width, event.size.height)
+
+    def _update_size_guard(self, width: int, height: int) -> None:
+        min_size = board_min_size()
+        too_small = is_below_min_size(width, height, min_size)
+        board_main = self.query_one("#board-main", Vertical)
+        notice = self.query_one("#too-small-view", Static)
+        if too_small:
+            notice.update(format_too_small_message(min_size, width, height, action="quit"))
+            board_main.display = False
+            notice.display = True
+        else:
+            was_hidden = not board_main.display
+            notice.display = False
+            board_main.display = True
+            if was_hidden and self._last_good_board is not None:
+                self._focus_current_card()
 
     def on_unmount(self) -> None:
         self._tracker.cancel_all()
@@ -164,7 +201,7 @@ class BearingsApp(App[int]):
         self._refresh_in_flight = False
         banner = self.query_one("#error-banner", Static)
         if self._last_good_board is not None and self._last_good_time:
-            banner.update(f"{message} — showing data from {self._last_good_time}")
+            banner.update(f"{message} - showing data from {self._last_good_time}")
         else:
             banner.update(message)
         banner.add_class("visible")
@@ -276,6 +313,24 @@ class BearingsApp(App[int]):
         if col.cards:
             self._selected_row = (self._selected_row - 1) % len(col.cards)
             col.cards[self._selected_row].focus()
+
+    def action_move_top(self) -> None:
+        if self.query_one("#filter-input", Input).has_focus:
+            return
+        self._sync_selection_from_focus()
+        col = self._column_widget(self._selected_col)
+        if col.cards:
+            self._selected_row = 0
+            col.cards[0].focus()
+
+    def action_move_bottom(self) -> None:
+        if self.query_one("#filter-input", Input).has_focus:
+            return
+        self._sync_selection_from_focus()
+        col = self._column_widget(self._selected_col)
+        if col.cards:
+            self._selected_row = len(col.cards) - 1
+            col.cards[-1].focus()
 
     def action_open_focused_card(self) -> None:
         focused = self.focused

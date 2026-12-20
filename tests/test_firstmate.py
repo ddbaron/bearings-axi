@@ -198,3 +198,31 @@ def test_check_hold_open(stub_home: StubHome) -> None:
     assert check_hold_open(config, "not-held-99") is False
     # Never leaks live FM_HOME from environment when --home is explicitly given
     assert os.environ.get("FM_HOME") != str(stub_home.root)
+
+
+def test_fetch_task_detail_parses_real_tasks_axi_show_envelope(stub_home: StubHome) -> None:
+    stub_home.configure(task_detail_fixture="real_task_show_tp2604.toon")
+    config = resolve_home(str(stub_home.root))
+    detail = fetch_task_detail(config, "tp2604-infra-dev")
+
+    assert detail.id == "tp2604-infra-dev"
+    assert (
+        detail.title
+        == "TP-2604: Provision dev infrastructure cluster with automated staging rollout "
+        "and health verification"
+    )
+    assert detail.state == "in_flight"
+    assert detail.blocked is False
+    assert detail.blocked_by == ""
+    assert detail.held is True
+    assert detail.hold_kind == "captain"
+    assert detail.hold_until == ""
+    assert "Approve dev cluster sizing" in detail.hold_reason
+    assert detail.kind == "ship"
+    assert detail.repo == "bearings-axi"
+    assert detail.priority == ""
+    assert detail.created == "2026-12-20"
+    assert detail.closed == ""
+    assert detail.deps == ()
+    assert detail.links == ()
+    assert "Captain hold set:" in detail.body

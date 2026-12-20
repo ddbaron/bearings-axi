@@ -267,17 +267,52 @@ def _as_str(value: object) -> str:
     return str(value)
 
 
+def _as_bool(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"yes", "true", "1"}
+    return bool(value)
+
+
+def _as_opt_str(value: object, *, strip_none: bool = False) -> str:
+    cleaned = _as_str(value).strip()
+    if not cleaned or cleaned == "-":
+        return ""
+    if strip_none and cleaned.lower() == "none":
+        return ""
+    return cleaned
+
+
 def _as_str_tuple(value: object) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, (list, tuple)):
-        return tuple(str(v) for v in value if v is not None and str(v).strip())
+        items: list[str] = []
+        for v in value:
+            if v is None:
+                continue
+            s = str(v).strip()
+            if s and s != "-" and s.lower() != "none":
+                items.append(s)
+        return tuple(items)
     if isinstance(value, str):
         cleaned = value.strip()
-        if not cleaned or cleaned == "-":
+        if not cleaned or cleaned == "-" or cleaned.lower() == "none":
             return ()
-        return tuple(part.strip() for part in cleaned.split(",") if part.strip())
+        return tuple(
+            part.strip()
+            for part in cleaned.split(",")
+            if part.strip() and part.strip() != "-" and part.strip().lower() != "none"
+        )
     return ()
+
+
+def _unwrap_task_dict(decoded: dict[str, object]) -> dict[str, object]:
+    nested = decoded.get("task")
+    if isinstance(nested, dict):
+        return nested
+    return decoded
 
 
 def _parse_task_show_output(stdout: str) -> dict[str, object]:
@@ -287,32 +322,39 @@ def _parse_task_show_output(stdout: str) -> dict[str, object]:
     try:
         decoded = toon_format.decode(stripped)
         if isinstance(decoded, dict):
-            return decoded
+            return _unwrap_task_dict(decoded)
     except Exception:
         pass
     try:
         decoded_json = json.loads(stripped)
         if isinstance(decoded_json, dict):
-            return decoded_json
+            return _unwrap_task_dict(decoded_json)
     except Exception:
         pass
-    # Simple fallback key: value parser
+    # Simple fallback key: value parser (handles both top-level and `task:`-indented blocks)
     result: dict[str, object] = {}
     body_lines: list[str] = []
     in_body = False
+    in_task = False
     for line in stdout.splitlines():
-        if in_body:
-            body_lines.append(line[2:] if line.startswith("  ") else line)
+        if line.startswith("help") and ":" in line:
+            break
+        if line.strip() == "task:":
+            in_task = True
             continue
-        if line.startswith("body:"):
-            val = line[len("body:") :].strip()
+        effective = line[2:] if (in_task and line.startswith("  ")) else line
+        if in_body:
+            body_lines.append(effective[2:] if effective.startswith("  ") else effective)
+            continue
+        if effective.startswith("body:"):
+            val = effective[len("body:") :].strip()
             if val and val != "|":
                 result["body"] = val
             else:
                 in_body = True
             continue
-        if ":" in line:
-            k, v = line.split(":", 1)
+        if ":" in effective:
+            k, v = effective.split(":", 1)
             result[k.strip()] = v.strip()
     if body_lines:
         result["body"] = "\n".join(body_lines)
@@ -350,18 +392,18 @@ def fetch_task_detail(
     return TaskDetail(
         id=_as_str(raw.get("id")) or task_id,
         title=_as_str(raw.get("title")),
-        state=_as_str(raw.get("state")),
-        blocked=bool(raw.get("blocked", False)),
-        blocked_by=_as_str(raw.get("blocked_by")),
-        held=bool(raw.get("held", False)),
-        hold_reason=_as_str(raw.get("hold_reason")),
-        hold_kind=_as_str(raw.get("hold_kind")),
-        hold_until=_as_str(raw.get("hold_until")),
-        kind=_as_str(raw.get("kind")),
-        repo=_as_str(raw.get("repo")),
-        priority=_as_str(raw.get("priority")),
-        created=_as_str(raw.get("created")),
-        closed=_as_str(raw.get("closed")),
+        state=_as_opt_str(raw.get("state")),
+        blocked=_as_bool(raw.get("blocked", False)),
+        blocked_by=_as_opt_str(raw.get("blocked_by"), strip_none=True),
+        held=_as_bool(raw.get("held", False)),
+        hold_reason=_as_opt_str(raw.get("hold_reason")),
+        hold_kind=_as_opt_str(raw.get("hold_kind")),
+        hold_until=_as_opt_str(raw.get("hold_until")),
+        kind=_as_opt_str(raw.get("kind")),
+        repo=_as_opt_str(raw.get("repo")),
+        priority=_as_opt_str(raw.get("priority")),
+        created=_as_opt_str(raw.get("created")),
+        closed=_as_opt_str(raw.get("closed")),
         deps=_as_str_tuple(raw.get("deps")),
         links=_as_str_tuple(raw.get("links")),
         body=_as_str(raw.get("body")),

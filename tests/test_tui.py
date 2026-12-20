@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
-from textual.widgets import Button, Input, Static, TextArea
+from textual.containers import Vertical, VerticalScroll
+from textual.widgets import Button, Input, ListView, Static, TextArea
 
 from bearings_axi.firstmate import resolve_home
 from bearings_axi.tui.app import BearingsApp
+from bearings_axi.tui.layout import (
+    board_min_size,
+    card_detail_min_size,
+    projects_modal_min_size,
+)
 from bearings_axi.tui.modals import CardDetailModal, DecisionModal, ProjectsModal, ScoutReportModal
-from bearings_axi.tui.widgets import KanbanColumn
+from bearings_axi.tui.widgets import KanbanCard, KanbanColumn
 
-from .conftest import StubHome
+from .conftest import FIXTURES_DIR, StubHome
 
 
 async def _wait_for_board(app: BearingsApp, pilot, timeout: float = 3.0) -> None:
@@ -221,5 +228,239 @@ def test_tui_single_flight_coalesces_overlapping_refreshes(stub_home: StubHome) 
             ]
             # Initial + 1 coalesced follow-up = 2 (never 5 stacked!)
             assert len(snap_calls) == 2
+
+    asyncio.run(_run())
+
+
+def test_tui_card_detail_real_show_output_full_title_and_vim_motions(stub_home: StubHome) -> None:
+    snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = [
+        {
+            "id": "tp2604-infra-dev",
+            "title": "TP-2604: Provision dev infrastructure...",
+            "question": "Approve dev cluster sizing?",
+            "hold_bucket": "live",
+        }
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(snap),
+        task_detail_fixture="real_task_show_tp2604.toon",
+        open_hold_ids=["tp2604-infra-dev"],
+        reconcile_bound=True,
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(100, 28)) as pilot:
+            await _wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+
+            title_text = str(app.screen.query_one("#card-title", Static).render())
+            assert "—" not in title_text
+            assert (
+                "tp2604-infra-dev: TP-2604: Provision dev infrastructure cluster "
+                "with automated staging rollout and health verification"
+            ) in title_text
+
+            body_text = str(app.screen.query_one("#card-body", Static).render())
+            assert "Hold reason:" in body_text
+            assert "Approve dev cluster sizing" in body_text
+            assert "State: in_flight" in body_text
+            assert "Held: yes (captain)" in body_text
+            assert "Created: 2026-12-20" in body_text
+            assert "state=-" not in body_text
+            assert "state=" not in body_text
+
+            # Vim scrolling in card detail modal (j/k/G/g)
+            scroll = app.screen.query_one("#card-scroll", VerticalScroll)
+            assert scroll.scroll_y == 0
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert scroll.scroll_y > 0
+            await pilot.press("k")
+            await pilot.pause(0.05)
+            assert scroll.scroll_y == 0
+            await pilot.press("G")
+            await pilot.pause(0.05)
+            assert scroll.scroll_y > 0
+            await pilot.press("g")
+            await pilot.pause(0.05)
+            assert scroll.scroll_y == 0
+
+            # Vim h/l moves focus between enabled buttons in #card-actions
+            await pilot.press("l")
+            await pilot.pause(0.05)
+            first_btn = app.screen.focused
+            assert isinstance(first_btn, Button)
+            await pilot.press("l")
+            await pilot.pause(0.05)
+            second_btn = app.screen.focused
+            assert isinstance(second_btn, Button)
+            assert second_btn.id != first_btn.id
+            await pilot.press("h")
+            await pilot.pause(0.05)
+            assert app.screen.focused is first_btn
+
+            # q closes card detail modal
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+    asyncio.run(_run())
+
+
+def test_tui_vim_motions_projects_modal_and_board(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _wait_for_board(app, pilot)
+            # Move to Underway column (4 cards) and test G/g
+            await pilot.press("l")
+            await pilot.pause(0.05)
+            await pilot.press("G")
+            await pilot.pause(0.05)
+            focused = app.focused
+            assert isinstance(focused, KanbanCard)
+            assert focused.card_index == 3
+            await pilot.press("g")
+            await pilot.pause(0.05)
+            focused = app.focused
+            assert isinstance(focused, KanbanCard)
+            assert focused.card_index == 0
+
+            # Projects modal: j/k/G/g navigation and q to close
+            await pilot.press("p")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, ProjectsModal)
+            lv = app.screen.query_one("#projects-list", ListView)
+            assert lv.index == 0
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert lv.index == 1
+            await pilot.press("k")
+            await pilot.pause(0.05)
+            assert lv.index == 0
+            await pilot.press("G")
+            await pilot.pause(0.05)
+            assert lv.index == len(app.screen._choices) - 1
+            await pilot.press("g")
+            await pilot.pause(0.05)
+            assert lv.index == 0
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, ProjectsModal)
+
+    asyncio.run(_run())
+
+
+def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+    need_w, need_h = board_min_size()
+
+    async def _run() -> None:
+        # Start below minimum width and height
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(80, 18)) as pilot:
+            await _wait_for_board(app, pilot)
+            board_main = app.query_one("#board-main", Vertical)
+            notice = app.query_one("#too-small-view", Static)
+            assert board_main.display is False
+            assert notice.display is True
+            msg = str(notice.render())
+            assert f"need {need_w}x{need_h}, have 80x18" in msg
+            assert "press q to quit" in msg
+
+            # Width ok, height still too small
+            await pilot.resize_terminal(need_w, need_h - 1)
+            await pilot.pause(0.05)
+            assert board_main.display is False
+            assert notice.display is True
+            assert f"have {need_w}x{need_h - 1}" in str(notice.render())
+
+            # Resize to exact minimum -> board returns immediately
+            await pilot.resize_terminal(need_w, need_h)
+            await pilot.pause(0.05)
+            assert board_main.display is True
+            assert notice.display is False
+
+            # Shrink below minimum width -> message returns immediately
+            await pilot.resize_terminal(need_w - 1, need_h)
+            await pilot.pause(0.05)
+            assert board_main.display is False
+            assert notice.display is True
+            assert f"have {need_w - 1}x{need_h}" in str(notice.render())
+
+    asyncio.run(_run())
+
+
+def test_tui_small_terminal_card_detail_and_projects_modals(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+    det_w, det_h = card_detail_min_size()
+    proj_w, proj_h = projects_modal_min_size()
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(120, 32)) as pilot:
+            await _wait_for_board(app, pilot)
+
+            # Open CardDetailModal, shrink below its minimum, then restore
+            await pilot.press("enter")
+            await pilot.pause(0.15)
+            assert isinstance(app.screen, CardDetailModal)
+            assert app.screen.query_one("#card-dialog", Vertical).display is True
+            assert app.screen.query_one("#modal-too-small", Static).display is False
+
+            await pilot.resize_terminal(det_w - 10, det_h - 4)
+            await pilot.pause(0.05)
+            assert app.screen.query_one("#card-dialog", Vertical).display is False
+            notice = app.screen.query_one("#modal-too-small", Static)
+            assert notice.display is True
+            assert f"need {det_w}x{det_h}, have {det_w - 10}x{det_h - 4}" in str(notice.render())
+            assert "press q to close" in str(notice.render())
+
+            await pilot.resize_terminal(det_w, det_h)
+            await pilot.pause(0.05)
+            assert app.screen.query_one("#card-dialog", Vertical).display is True
+            assert notice.display is False
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+            # Restore full size, open ProjectsModal, shrink below its minimum, then restore
+            await pilot.resize_terminal(120, 32)
+            await pilot.pause(0.05)
+            await pilot.press("p")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, ProjectsModal)
+            assert app.screen.query_one("#projects-dialog", Vertical).display is True
+
+            await pilot.resize_terminal(proj_w - 5, proj_h - 3)
+            await pilot.pause(0.05)
+            assert app.screen.query_one("#projects-dialog", Vertical).display is False
+            p_notice = app.screen.query_one("#modal-too-small", Static)
+            assert p_notice.display is True
+            assert f"need {proj_w}x{proj_h}, have {proj_w - 5}x{proj_h - 3}" in str(
+                p_notice.render()
+            )
+
+            await pilot.resize_terminal(proj_w, proj_h)
+            await pilot.pause(0.05)
+            assert app.screen.query_one("#projects-dialog", Vertical).display is True
+            assert p_notice.display is False
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, ProjectsModal)
 
     asyncio.run(_run())

@@ -1,0 +1,21 @@
+task:
+  id: tp2604-infra-dev
+  title: "TP-2604: Provision dev infrastructure cluster with automated staging rollout and health verification"
+  state: in_flight
+  blocked: no
+  blocked_by: none
+  held: yes
+  hold_reason: "Approve dev cluster sizing before applying Terraform: Option A (small 2-node pool) or Option B (standard 4-node pool)"
+  hold_kind: captain
+  hold_until: "-"
+  kind: ship
+  repo: bearings-axi
+  priority: "-"
+  created: 2026-12-20
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain hold set: 2026-12-20T14:00:00Z\nCaptain hold origin: tp2604-infra-dev\n\nDetails:\n- Option A: small 2-node pool (lower cost)\n- Option B: standard 4-node pool (matches prod topology)\n\nLine 1 of extended context.\nLine 2 of extended context.\nLine 3 of extended context.\nLine 4 of extended context.\nLine 5 of extended context.\nLine 6 of extended context.\nLine 7 of extended context.\nLine 8 of extended context.\nLine 9 of extended context.\nLine 10 of extended context.\nLine 11 of extended context.\nLine 12 of extended context.\nLine 13 of extended context.\nLine 14 of extended context.\nLine 15 of extended context.\nLine 16 of extended context.\nLine 17 of extended context.\nLine 18 of extended context.\nLine 19 of extended context.\nLine 20 of extended context."
+help[2]:
+  - Run `tasks-axi block tp2604-infra-dev --by <other>` to record a dependency
+  - Run `tasks-axi close tp2604-infra-dev` when complete

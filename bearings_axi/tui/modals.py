@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -32,12 +32,42 @@ from ..firstmate import (
     submit_defer,
     submit_reconcile,
 )
+from .layout import (
+    card_detail_min_size,
+    format_too_small_message,
+    is_below_min_size,
+    projects_modal_min_size,
+)
+
+
+def _move_button_focus(screen: ModalScreen[object], container_id: str, delta: int) -> None:
+    """Move focus between enabled Button widgets inside container_id."""
+    buttons = [
+        btn for btn in screen.query_one(f"#{container_id}").query(Button) if not btn.disabled
+    ]
+    if not buttons:
+        return
+    focused = screen.focused
+    if isinstance(focused, Button) and focused in buttons:
+        idx = buttons.index(focused)
+        buttons[(idx + delta) % len(buttons)].focus()
+    else:
+        buttons[0 if delta >= 0 else -1].focus()
 
 
 class ScoutReportModal(ModalScreen[None]):
     """Read-only bounded preview of a linked scout report."""
 
-    BINDINGS = [Binding("escape", "dismiss_modal", "Close")]
+    BINDINGS = [
+        Binding("escape", "dismiss_modal", "Close"),
+        Binding("q", "dismiss_modal", "Close", show=False),
+        Binding("j", "scroll_down", "Down", show=False),
+        Binding("k", "scroll_up", "Up", show=False),
+        Binding("down", "scroll_down", "Down", show=False),
+        Binding("up", "scroll_up", "Up", show=False),
+        Binding("g", "scroll_top", "Top", show=False),
+        Binding("G", "scroll_bottom", "Bottom", show=False),
+    ]
 
     DEFAULT_CSS = """
     ScoutReportModal {
@@ -72,7 +102,7 @@ class ScoutReportModal(ModalScreen[None]):
             yield Static(header)
             with VerticalScroll(id="report-scroll"):
                 yield Static(self._content, markup=False)
-            yield Button("Close [Esc]", id="close-report", variant="primary")
+            yield Button("Close [q/Esc]", id="close-report", variant="primary")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "close-report":
@@ -81,11 +111,30 @@ class ScoutReportModal(ModalScreen[None]):
     def action_dismiss_modal(self) -> None:
         self.dismiss(None)
 
+    def action_scroll_down(self) -> None:
+        self.query_one("#report-scroll", VerticalScroll).scroll_down(animate=False)
+
+    def action_scroll_up(self) -> None:
+        self.query_one("#report-scroll", VerticalScroll).scroll_up(animate=False)
+
+    def action_scroll_top(self) -> None:
+        self.query_one("#report-scroll", VerticalScroll).scroll_home(animate=False)
+
+    def action_scroll_bottom(self) -> None:
+        self.query_one("#report-scroll", VerticalScroll).scroll_end(animate=False)
+
 
 class DecisionModal(ModalScreen[DecisionResult | None]):
     """Modal form for Answer, Answer & Release, Defer (--until), or Request Reconcile."""
 
-    BINDINGS = [Binding("escape", "cancel", "Cancel")]
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel"),
+        Binding("q", "cancel_if_not_typing", "Cancel", show=False),
+        Binding("h", "prev_button", "Prev Button", show=False),
+        Binding("l", "next_button", "Next Button", show=False),
+        Binding("left", "prev_button", "Prev Button", show=False),
+        Binding("right", "next_button", "Next Button", show=False),
+    ]
 
     DEFAULT_CSS = """
     DecisionModal {
@@ -139,10 +188,10 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
 
     def compose(self) -> ComposeResult:
         titles = {
-            "answer": f"Answer (Close) — {self._task_id}",
-            "release": f"Answer & Release — {self._task_id}",
-            "defer": f"Defer (--until) — {self._task_id}",
-            "reconcile": f"Request Reconcile — {self._task_id}",
+            "answer": f"Answer (Close): {self._task_id}",
+            "release": f"Answer & Release: {self._task_id}",
+            "defer": f"Defer (--until): {self._task_id}",
+            "reconcile": f"Request Reconcile: {self._task_id}",
         }
         with Vertical(id="decision-dialog"):
             yield Static(f"[bold]{titles[self._mode]}[/bold]")
@@ -228,8 +277,23 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
             return
         self.dismiss(result)
 
+    def _is_text_input_focused(self) -> bool:
+        return isinstance(self.focused, (Input, TextArea))
+
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+    def action_cancel_if_not_typing(self) -> None:
+        if not self._is_text_input_focused():
+            self.dismiss(None)
+
+    def action_prev_button(self) -> None:
+        if not self._is_text_input_focused():
+            _move_button_focus(self, "decision-buttons", -1)
+
+    def action_next_button(self) -> None:
+        if not self._is_text_input_focused():
+            _move_button_focus(self, "decision-buttons", 1)
 
 
 class CardDetailModal(ModalScreen[bool]):
@@ -237,6 +301,17 @@ class CardDetailModal(ModalScreen[bool]):
 
     BINDINGS = [
         Binding("escape", "close_modal", "Close"),
+        Binding("q", "close_modal", "Close", show=False),
+        Binding("j", "scroll_down", "Down", show=False),
+        Binding("k", "scroll_up", "Up", show=False),
+        Binding("down", "scroll_down", "Down", show=False),
+        Binding("up", "scroll_up", "Up", show=False),
+        Binding("g", "scroll_top", "Top", show=False),
+        Binding("G", "scroll_bottom", "Bottom", show=False),
+        Binding("h", "prev_button", "Prev Button", show=False),
+        Binding("l", "next_button", "Next Button", show=False),
+        Binding("left", "prev_button", "Prev Button", show=False),
+        Binding("right", "next_button", "Next Button", show=False),
         Binding("a", "open_answer", "Answer"),
         Binding("r", "open_release", "Release"),
         Binding("d", "open_defer", "Defer"),
@@ -255,7 +330,15 @@ class CardDetailModal(ModalScreen[bool]):
         background: $surface;
         padding: 1 2;
     }
+    #card-title {
+        width: 100%;
+        height: auto;
+        text-style: bold;
+        margin-bottom: 1;
+    }
     #card-meta {
+        width: 100%;
+        height: auto;
         color: $text-muted;
         margin-bottom: 1;
     }
@@ -279,6 +362,15 @@ class CardDetailModal(ModalScreen[bool]):
         color: $text-muted;
         margin-top: 1;
     }
+    #modal-too-small {
+        display: none;
+        width: 100%;
+        height: 100%;
+        content-align: center middle;
+        text-align: center;
+        background: $surface;
+        padding: 1 2;
+    }
     """
 
     def __init__(
@@ -299,24 +391,34 @@ class CardDetailModal(ModalScreen[bool]):
         self._reconcile_bound = False
         self._changed = False
 
-    def compose(self) -> ComposeResult:
+    def _format_meta(self, detail: TaskDetail | None = None) -> str:
         c = self._card
         col_label = COLUMN_LABELS.get(c.column, c.column)
-        proj_label = c.project or c.repo or "Unassigned"
-        if c.project and c.project in self._projects:
-            proj_label += f" [{self._projects[c.project].posture_badge}]"
+        kind = (detail.kind if detail and detail.kind else c.kind) or "-"
+        proj_name = c.project or (detail.repo if detail and detail.repo else c.repo) or "Unassigned"
+        proj_label = proj_name
+        if proj_name in self._projects:
+            proj_label += f" [{self._projects[proj_name].posture_badge}]"
+        return (
+            f"Column: {col_label}  |  Owner: {c.owner}  |  Kind: {kind}  |  Project: {proj_label}"
+        )
 
+    def _needs_live_detail(self) -> bool:
+        return self._card.owner == "(main)" and not self._card.is_warning
+
+    def compose(self) -> ComposeResult:
+        c = self._card
+        initial_body = (
+            "Loading task details..."
+            if self._needs_live_detail()
+            else self._render_snapshot_fallback()
+        )
         with Vertical(id="card-dialog"):
-            yield Static(f"{c.id} — {c.title}", id="card-title", markup=False)
-            yield Static(
-                f"Column: {col_label}  |  Owner: {c.owner}  |  Kind: {c.kind or '-'}  |  "
-                f"Project: {proj_label}",
-                id="card-meta",
-                markup=False,
-            )
+            yield Static(f"{c.id}: {c.title}", id="card-title", markup=False)
+            yield Static(self._format_meta(), id="card-meta", markup=False)
             yield Static("", id="card-notice", markup=False)
             with VerticalScroll(id="card-scroll"):
-                yield Static(self._render_snapshot_fallback(), id="card-body", markup=False)
+                yield Static(initial_body, id="card-body", markup=False)
             with Horizontal(id="card-actions"):
                 yield Button("Answer [a]", id="btn-answer", variant="primary", disabled=True)
                 yield Button("Answer & Release [r]", id="btn-release", disabled=True)
@@ -324,11 +426,30 @@ class CardDetailModal(ModalScreen[bool]):
                 yield Button("Request Reconcile [c]", id="btn-reconcile", disabled=True)
                 if c.report_path:
                     yield Button("View Report [v]", id="btn-report")
-                yield Button("Close [Esc]", id="btn-close")
+                yield Button("Close [q/Esc]", id="btn-close")
             yield Static("", id="reconcile-hint")
+        yield Static("", id="modal-too-small", markup=False)
 
     def on_mount(self) -> None:
-        self._load_live_detail()
+        self._update_size_guard(self.size.width, self.size.height)
+        if self._needs_live_detail():
+            self._load_live_detail()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._update_size_guard(event.size.width, event.size.height)
+
+    def _update_size_guard(self, width: int, height: int) -> None:
+        min_size = card_detail_min_size()
+        too_small = is_below_min_size(width, height, min_size)
+        dialog = self.query_one("#card-dialog", Vertical)
+        notice = self.query_one("#modal-too-small", Static)
+        if too_small:
+            notice.update(format_too_small_message(min_size, width, height, action="close"))
+            dialog.display = False
+            notice.display = True
+        else:
+            notice.display = False
+            dialog.display = True
 
     def _render_snapshot_fallback(self) -> str:
         c = self._card
@@ -377,6 +498,44 @@ class CardDetailModal(ModalScreen[bool]):
             self._apply_live_detail, detail, notice, can_decide, reconcile_bound
         )
 
+    def _format_live_detail(self, detail: TaskDetail) -> str:
+        lines: list[str] = []
+        if detail.hold_reason:
+            lines.append("Hold reason:")
+            lines.append(detail.hold_reason)
+            lines.append("")
+        if self._card.doing:
+            lines.append(f"Doing: {self._card.doing}")
+        lines.append(f"State: {detail.state or '-'}")
+        if detail.held:
+            held_str = f"yes ({detail.hold_kind})" if detail.hold_kind else "yes"
+        else:
+            held_str = "no"
+        lines.append(f"Held: {held_str}")
+        if detail.hold_until:
+            lines.append(f"Hold until: {detail.hold_until}")
+        if detail.blocked or detail.blocked_by:
+            blocked_str = f"yes (by {detail.blocked_by})" if detail.blocked_by else "yes"
+            lines.append(f"Blocked: {blocked_str}")
+        if detail.priority:
+            lines.append(f"Priority: {detail.priority}")
+        if detail.created:
+            lines.append(f"Created: {detail.created}")
+        if detail.closed:
+            lines.append(f"Closed: {detail.closed}")
+        if detail.deps:
+            lines.append("Deps: " + ", ".join(detail.deps))
+        if detail.links:
+            lines.append("Links: " + ", ".join(detail.links))
+        if self._card.pr_url:
+            lines.append(f"PR: {self._card.pr_url}")
+        if self._card.report_path:
+            lines.append(f"Scout report: {self._card.report_path}")
+        if detail.body:
+            lines.append("")
+            lines.append(detail.body)
+        return "\n".join(lines)
+
     def _apply_live_detail(
         self,
         detail: TaskDetail | None,
@@ -392,31 +551,12 @@ class CardDetailModal(ModalScreen[bool]):
             self.query_one("#card-notice", Static).update(notice)
 
         if detail is not None:
-            lines: list[str] = []
-            if detail.hold_reason:
-                lines.append(f"Hold reason:\n{detail.hold_reason}\n")
-            meta_bits = [
-                f"state={detail.state or '-'}",
-                f"held={detail.held}",
-                f"hold_kind={detail.hold_kind or '-'}",
-                f"hold_until={detail.hold_until or '-'}",
-                f"blocked_by={detail.blocked_by or '-'}",
-                f"created={detail.created or '-'}",
-            ]
-            if detail.closed:
-                meta_bits.append(f"closed={detail.closed}")
-            lines.append(" | ".join(meta_bits))
-            if detail.deps:
-                lines.append("Deps: " + ", ".join(detail.deps))
-            if detail.links:
-                lines.append("Links: " + ", ".join(detail.links))
-            if self._card.pr_url:
-                lines.append(f"PR: {self._card.pr_url}")
-            if self._card.report_path:
-                lines.append(f"Scout report: {self._card.report_path}")
-            if detail.body:
-                lines.append("\n" + detail.body)
-            self.query_one("#card-body", Static).update("\n".join(lines))
+            if detail.title:
+                self.query_one("#card-title", Static).update(f"{self._card.id}: {detail.title}")
+            self.query_one("#card-meta", Static).update(self._format_meta(detail))
+            self.query_one("#card-body", Static).update(self._format_live_detail(detail))
+        else:
+            self.query_one("#card-body", Static).update(self._render_snapshot_fallback())
 
         self.query_one("#btn-answer", Button).disabled = not can_decide
         self.query_one("#btn-release", Button).disabled = not can_decide
@@ -477,6 +617,24 @@ class CardDetailModal(ModalScreen[bool]):
     def action_close_modal(self) -> None:
         self.dismiss(self._changed)
 
+    def action_scroll_down(self) -> None:
+        self.query_one("#card-scroll", VerticalScroll).scroll_down(animate=False)
+
+    def action_scroll_up(self) -> None:
+        self.query_one("#card-scroll", VerticalScroll).scroll_up(animate=False)
+
+    def action_scroll_top(self) -> None:
+        self.query_one("#card-scroll", VerticalScroll).scroll_home(animate=False)
+
+    def action_scroll_bottom(self) -> None:
+        self.query_one("#card-scroll", VerticalScroll).scroll_end(animate=False)
+
+    def action_prev_button(self) -> None:
+        _move_button_focus(self, "card-actions", -1)
+
+    def action_next_button(self) -> None:
+        _move_button_focus(self, "card-actions", 1)
+
     def action_open_answer(self) -> None:
         self._open_decision_modal("answer")
 
@@ -503,7 +661,16 @@ class CardDetailModal(ModalScreen[bool]):
 class ProjectsModal(ModalScreen[str | None]):
     """Projects drawer/picker listing registered projects and active card counts."""
 
-    BINDINGS = [Binding("escape", "cancel", "Close")]
+    BINDINGS = [
+        Binding("escape", "cancel", "Close"),
+        Binding("q", "cancel", "Close", show=False),
+        Binding("j", "cursor_down", "Down", show=False),
+        Binding("k", "cursor_up", "Up", show=False),
+        Binding("down", "cursor_down", "Down", show=False),
+        Binding("up", "cursor_up", "Up", show=False),
+        Binding("g", "cursor_top", "Top", show=False),
+        Binding("G", "cursor_bottom", "Bottom", show=False),
+    ]
 
     DEFAULT_CSS = """
     ProjectsModal {
@@ -521,6 +688,15 @@ class ProjectsModal(ModalScreen[str | None]):
         height: 1fr;
         margin: 1 0;
         border: solid $panel;
+    }
+    #modal-too-small {
+        display: none;
+        width: 100%;
+        height: 100%;
+        content-align: center middle;
+        text-align: center;
+        background: $surface;
+        padding: 1 2;
     }
     """
 
@@ -552,7 +728,32 @@ class ProjectsModal(ModalScreen[str | None]):
                     )
                 )
             yield ListView(*items, id="projects-list")
-            yield Button("Close [Esc]", id="close-projects")
+            yield Button("Close [q/Esc]", id="close-projects")
+        yield Static("", id="modal-too-small", markup=False)
+
+    def on_mount(self) -> None:
+        self._update_size_guard(self.size.width, self.size.height)
+        if self.query_one("#projects-dialog", Vertical).display:
+            self.query_one("#projects-list", ListView).focus()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._update_size_guard(event.size.width, event.size.height)
+
+    def _update_size_guard(self, width: int, height: int) -> None:
+        min_size = projects_modal_min_size()
+        too_small = is_below_min_size(width, height, min_size)
+        dialog = self.query_one("#projects-dialog", Vertical)
+        notice = self.query_one("#modal-too-small", Static)
+        if too_small:
+            notice.update(format_too_small_message(min_size, width, height, action="close"))
+            dialog.display = False
+            notice.display = True
+        else:
+            was_hidden = not dialog.display
+            notice.display = False
+            dialog.display = True
+            if was_hidden:
+                self.query_one("#projects-list", ListView).focus()
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         idx = event.list_view.index
@@ -565,3 +766,27 @@ class ProjectsModal(ModalScreen[str | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(self._current)
+
+    def action_cursor_down(self) -> None:
+        lv = self.query_one("#projects-list", ListView)
+        if not self._choices:
+            return
+        cur = 0 if lv.index is None else lv.index
+        lv.index = min(cur + 1, len(self._choices) - 1)
+
+    def action_cursor_up(self) -> None:
+        lv = self.query_one("#projects-list", ListView)
+        if not self._choices:
+            return
+        cur = 0 if lv.index is None else lv.index
+        lv.index = max(cur - 1, 0)
+
+    def action_cursor_top(self) -> None:
+        lv = self.query_one("#projects-list", ListView)
+        if self._choices:
+            lv.index = 0
+
+    def action_cursor_bottom(self) -> None:
+        lv = self.query_one("#projects-list", ListView)
+        if self._choices:
+            lv.index = len(self._choices) - 1
