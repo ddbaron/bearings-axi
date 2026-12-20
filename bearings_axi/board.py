@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 from collections.abc import Mapping, Sequence
 
 from .contracts import (
@@ -29,6 +30,57 @@ def _list_of_dicts(raw: object) -> list[dict[str, object]]:
     if not isinstance(raw, list):
         return []
     return [item for item in raw if isinstance(item, dict)]
+
+
+_ACTIVITY_TIMESTAMP_KEYS = (
+    "updated_at",
+    "updated",
+    "last_event_at",
+    "last_activity",
+    "closed_at",
+    "closed",
+    "filed",
+    "created_at",
+    "created",
+    "timestamp",
+    "at",
+)
+
+
+def _parse_activity_epoch(value: object) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if value > 0 else None
+    raw = str(value).strip()
+    if not raw or raw in {"-", "none", "null"}:
+        return None
+    if raw.isdigit():
+        num = float(raw)
+        return num if num > 0 else None
+    try:
+        if "T" in raw or " " in raw:
+            iso = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+            dt = _dt.datetime.fromisoformat(iso)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=_dt.UTC)
+            return dt.timestamp()
+        dt = _dt.datetime.fromisoformat(raw + "T00:00:00+00:00")
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
+def _extract_activity_timestamp(row: Mapping[str, object]) -> str | None:
+    best_epoch: float | None = None
+    best_raw: str | None = None
+    for key in _ACTIVITY_TIMESTAMP_KEYS:
+        val = row.get(key)
+        epoch = _parse_activity_epoch(val)
+        if epoch is not None and (best_epoch is None or epoch > best_epoch):
+            best_epoch = epoch
+            best_raw = str(val).strip()
+    return best_raw
 
 
 def _is_warning_gate(row: Mapping[str, object]) -> bool:
@@ -108,6 +160,7 @@ def build_board(
                 repo=repo,
                 project=project,
                 question=question,
+                activity_at=_extract_activity_timestamp(row),
                 pr_url=_str(row.get("pr_url")) or recorded_prs.get(tid),
                 report_path=reports.get(tid),
                 also_underway=(tid in underway_ids),
@@ -137,6 +190,7 @@ def build_board(
                 repo=repo,
                 project=project,
                 question=_str(row.get("question")) or summary,
+                activity_at=_extract_activity_timestamp(row),
                 pr_url=recorded_prs.get(tid),
                 report_path=reports.get(tid),
                 also_underway=(tid in underway_ids),
@@ -169,6 +223,7 @@ def build_board(
                 repo=repo,
                 project=project,
                 doing=doing,
+                activity_at=_extract_activity_timestamp(row),
                 pr_url=recorded_prs.get(tid),
                 report_path=reports.get(tid),
                 has_captain_hold=(tid in seen_captain_ids),
@@ -213,6 +268,7 @@ def build_board(
             reason=reason_full,
             blocked_by="" if blocked_by == "-" else blocked_by,
             filed=filed,
+            activity_at=_extract_activity_timestamp(row),
             pr_url=_str(row.get("pr_url")) or recorded_prs.get(tid),
             report_path=reports.get(tid),
             is_warning=is_warn,
@@ -273,6 +329,7 @@ def build_board(
                 state="done",
                 repo=repo,
                 project=project,
+                activity_at=_extract_activity_timestamp(row),
                 artifact=artifact,
                 pr_url=pr_url,
                 report_path=reports.get(tid),
@@ -478,3 +535,44 @@ def project_card_counts(board: BoardView) -> dict[str, int]:
             if card.project:
                 counts[card.project] = counts.get(card.project, 0) + 1
     return counts
+
+
+def sorted_projects_for_board(
+    projects: Sequence[ProjectEntry],
+    board: BoardView | None,
+) -> list[tuple[ProjectEntry, int, str | None]]:
+    """Sort projects by latest card activity (newest first), then cards without timestamps,
+    then projects with no cards last; ties break alphabetically by project name.
+    """
+    counts: dict[str, int] = {}
+    latest_by_project: dict[str, tuple[float, str]] = {}
+    if board is not None:
+        for col in VALID_COLUMNS:
+            for card in board.columns[col]:
+                if not card.project:
+                    continue
+                counts[card.project] = counts.get(card.project, 0) + 1
+                epoch = _parse_activity_epoch(card.activity_at)
+                if epoch is not None and card.activity_at:
+                    prev = latest_by_project.get(card.project)
+                    if prev is None or epoch > prev[0]:
+                        latest_by_project[card.project] = (epoch, card.activity_at)
+
+    def _sort_key(proj: ProjectEntry) -> tuple[int, float, str, str]:
+        count = counts.get(proj.name, 0)
+        if count == 0:
+            return (2, 0.0, proj.name.lower(), proj.name)
+        latest = latest_by_project.get(proj.name)
+        if latest is not None:
+            return (0, -latest[0], proj.name.lower(), proj.name)
+        return (1, 0.0, proj.name.lower(), proj.name)
+
+    ordered = sorted(projects, key=_sort_key)
+    return [
+        (
+            proj,
+            counts.get(proj.name, 0),
+            latest_by_project[proj.name][1] if proj.name in latest_by_project else None,
+        )
+        for proj in ordered
+    ]

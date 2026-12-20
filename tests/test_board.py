@@ -12,12 +12,14 @@ from bearings_axi.board import (
     empty_state_message,
     filter_board,
     project_card_counts,
+    sorted_projects_for_board,
 )
 from bearings_axi.contracts import (
     COLUMN_CAPTAINS_CALL,
     COLUMN_CHARTED_NEXT,
     COLUMN_LANDED,
     COLUMN_UNDERWAY,
+    ProjectEntry,
 )
 from bearings_axi.output import encode_document
 from bearings_axi.projects import parse_projects_text
@@ -115,3 +117,92 @@ def test_multi_home_and_filters() -> None:
     assert proj_only.counts[COLUMN_UNDERWAY] == 1
     counts = project_card_counts(board)
     assert counts["alpha-service"] == 1
+
+
+def test_sorted_projects_by_latest_card_activity_and_ties() -> None:
+    def _proj(name: str) -> ProjectEntry:
+        return ProjectEntry(
+            name=name,
+            mode="no-mistakes",
+            raw_mode="no-mistakes",
+            yolo=False,
+            branch_prefix="",
+            forge="",
+            pr="",
+            description="",
+        )
+
+    projects = [
+        _proj("zero-b"),
+        _proj("beta-proj"),
+        _proj("delta-proj"),
+        _proj("gamma-proj"),
+        _proj("zero-a"),
+        _proj("alpha-proj"),
+        _proj("zeta-proj"),
+    ]
+    snap = {
+        "schema": "fm-bearings.v1",
+        "home": "test-home",
+        "generated": "2026-12-20T16:00:00Z",
+        "in_flight": [
+            {
+                "id": "z-1",
+                "repo": "zeta-proj",
+                "name": "Zeta newest",
+                "updated_at": "2026-12-20T15:00:00Z",
+            },
+            {
+                "id": "b-1",
+                "repo": "beta-proj",
+                "name": "Beta tied",
+                "updated_at": "2026-12-20T12:00:00Z",
+            },
+            {
+                "id": "a-1",
+                "repo": "alpha-proj",
+                "name": "Alpha tied",
+                "updated_at": "2026-12-20T12:00:00Z",
+            },
+            {
+                "id": "d-1",
+                "repo": "delta-proj",
+                "name": "Delta undated",
+            },
+        ],
+        "gates": [
+            {
+                "id": "b-2",
+                "repo": "beta-proj",
+                "title": "Beta older gate",
+                "reason": "queued",
+                "filed": "2026-12-18",
+            },
+            {
+                "id": "g-1",
+                "repo": "gamma-proj",
+                "title": "Gamma gate",
+                "reason": "queued",
+                "filed": "2026-12-19",
+            },
+        ],
+        "decisions_open": [],
+        "landed": [],
+    }
+    board = build_board(snap, projects)
+    ordered = sorted_projects_for_board(projects, board)
+    assert [p.name for p, _, _ in ordered] == [
+        "zeta-proj",
+        "alpha-proj",
+        "beta-proj",
+        "gamma-proj",
+        "delta-proj",
+        "zero-a",
+        "zero-b",
+    ]
+    by_name = {p.name: (cnt, ts) for p, cnt, ts in ordered}
+    assert by_name["zeta-proj"] == (1, "2026-12-20T15:00:00Z")
+    assert by_name["beta-proj"] == (2, "2026-12-20T12:00:00Z")
+    assert by_name["gamma-proj"] == (1, "2026-12-19")
+    assert by_name["delta-proj"] == (1, None)
+    assert by_name["zero-a"] == (0, None)

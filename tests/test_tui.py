@@ -363,6 +363,61 @@ def test_tui_vim_motions_projects_modal_and_board(stub_home: StubHome) -> None:
     asyncio.run(_run())
 
 
+def test_tui_projects_modal_sorted_by_latest_activity_and_count_beside_name(
+    stub_home: StubHome,
+) -> None:
+    snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
+    snap["in_flight"] = [
+        {
+            "id": "b-1",
+            "repo": "beta-cli",
+            "name": "Beta newest",
+            "updated_at": "2026-12-20T15:00:00Z",
+        },
+        {
+            "id": "a-1",
+            "repo": "alpha-service",
+            "name": "Alpha older",
+            "updated_at": "2026-12-20T09:00:00Z",
+        },
+    ]
+    snap["decisions_open"] = []
+    snap["gates"] = [
+        {
+            "id": "g-1",
+            "repo": "bearings-axi",
+            "title": "Bearings gate",
+            "reason": "queued",
+            "filed": "2026-12-19",
+        }
+    ]
+    stub_home.configure(snapshot_raw=json.dumps(snap))
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _wait_for_board(app, pilot)
+            await pilot.press("p")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, ProjectsModal)
+            # _choices[0] is None ("All projects"), followed by sorted project names
+            project_order = app.screen._choices[1:]
+            assert project_order[:3] == ["beta-cli", "alpha-service", "bearings-axi"]
+            assert project_order[3:] == sorted(project_order[3:], key=str.lower)
+
+            labels = [str(lbl.render()) for lbl in app.screen.query("#projects-list Label")]
+            # Count is displayed right beside the project name
+            assert labels[1].startswith("beta-cli (1)")
+            assert labels[2].startswith("alpha-service (1)")
+            assert labels[3].startswith("bearings-axi (1)")
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+
+    asyncio.run(_run())
+
+
 def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> None:
     config = resolve_home(str(stub_home.root))
     need_w, need_h = board_min_size()

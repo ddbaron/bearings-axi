@@ -10,7 +10,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Header, Input, Static
 
-from ..board import build_board, filter_board, project_card_counts
+from ..board import build_board, filter_board, sorted_projects_for_board
 from ..contracts import (
     DEFAULT_REFRESH_SECONDS,
     DEFAULT_TIMEOUT_SECONDS,
@@ -393,7 +393,12 @@ class BearingsApp(App[int]):
     def action_open_projects(self) -> None:
         if self._last_good_board is None:
             return
-        counts = project_card_counts(self._last_good_board)
+        ordered = sorted_projects_for_board(
+            self._last_good_board.projects,
+            self._last_good_board,
+        )
+        sorted_projs = [proj for proj, _, _ in ordered]
+        counts = {proj.name: count for proj, count, _ in ordered}
 
         def _after_project(selected: str | None) -> None:
             self._project_filter = selected
@@ -401,7 +406,7 @@ class BearingsApp(App[int]):
 
         self.push_screen(
             ProjectsModal(
-                self._last_good_board.projects,
+                sorted_projs,
                 counts,
                 self._project_filter,
             ),

@@ -148,6 +148,7 @@ class Card:
     reason: str = ""
     blocked_by: str = ""
     filed: str | None = None
+    activity_at: str | None = None
     artifact: str = ""
     pr_url: str | None = None
     report_path: str | None = None

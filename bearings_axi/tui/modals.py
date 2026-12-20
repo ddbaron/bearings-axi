@@ -722,7 +722,7 @@ class ProjectsModal(ModalScreen[str | None]):
                 items.append(
                     ListItem(
                         Label(
-                            f"{proj.name}{marker}  [{proj.posture_badge}]  ({count} cards)",
+                            f"{proj.name} ({count}){marker}  [{proj.posture_badge}]",
                             markup=False,
                         )
                     )

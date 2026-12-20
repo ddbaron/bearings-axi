@@ -6,7 +6,7 @@ import shutil
 import sys
 from collections.abc import Callable
 
-from .board import board_to_document, build_board, filter_board, project_card_counts
+from .board import board_to_document, build_board, filter_board, sorted_projects_for_board
 from .contracts import (
     DEFAULT_BODY_TRUNCATE_CHARS,
     DEFAULT_REFRESH_SECONDS,
@@ -237,26 +237,27 @@ def cmd_projects(cmd: ParsedCommand) -> int:
     config = resolve_home(cmd.options.get("home"), cmd.options.get("fm-root"))
     projects = load_projects(config.data_dir)
 
-    card_counts: dict[str, int] = {}
+    board = None
     snapshot_warning: str | None = None
     try:
         snapshot = fetch_snapshot(config, timeout=timeout)
         board = build_board(snapshot, projects)
-        card_counts = project_card_counts(board)
     except CliError as exc:
         snapshot_warning = exc.message
 
+    ordered_projects = sorted_projects_for_board(projects, board)
     rows = [
         {
             "name": p.name,
+            "active_cards": count,
+            "latest_activity": latest_activity or "-",
             "mode": p.raw_mode,
             "yolo": p.yolo,
             "forge": p.forge,
             "pr": p.pr,
             "branch": p.branch_prefix,
-            "active_cards": card_counts.get(p.name, 0),
         }
-        for p in projects
+        for p, count, latest_activity in ordered_projects
     ]
     doc: dict[str, object] = {
         "home": str(config.fm_home),

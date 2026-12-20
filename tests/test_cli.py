@@ -156,3 +156,48 @@ def test_decide_defer_projects_and_doctor(
     assert dec_doc["checks"]["fm-bearings-snapshot.sh"] == "ok"
     assert dec_doc["checks"]["snapshot"].startswith("ok")
     assert rc_doc in (0, 1)  # depends only on whether tasks-axi is on PATH in CI
+
+
+def test_projects_command_sorts_by_latest_activity(
+    stub_home: StubHome, capsys: pytest.CaptureFixture[str]
+) -> None:
+    snap = {
+        "schema": "fm-bearings.v1",
+        "home": "test-home",
+        "generated": "2026-12-20T16:00:00Z",
+        "in_flight": [
+            {
+                "id": "b-1",
+                "repo": "beta-cli",
+                "name": "Beta work",
+                "updated_at": "2026-12-20T15:00:00Z",
+            },
+            {
+                "id": "a-1",
+                "repo": "alpha-service",
+                "name": "Alpha work",
+                "updated_at": "2026-12-20T10:00:00Z",
+            },
+        ],
+        "gates": [
+            {
+                "id": "g-1",
+                "repo": "bearings-axi",
+                "title": "Bearings gate",
+                "reason": "queued",
+                "filed": "2026-12-19",
+            },
+        ],
+        "decisions_open": [],
+        "landed": [],
+    }
+    stub_home.configure(snapshot_raw=json.dumps(snap))
+    rc = cli_main(["projects", "--home", str(stub_home.root)])
+    assert rc == 0
+    dec = toon_format.decode(capsys.readouterr().out)
+    names = [row["name"] for row in dec["projects"]]
+    assert names[:3] == ["beta-cli", "alpha-service", "bearings-axi"]
+    # Zero-card projects come last, alphabetically
+    assert names[3:] == sorted(names[3:], key=str.lower)
+    assert dec["projects"][0]["active_cards"] == 1
+    assert dec["projects"][0]["latest_activity"] == "2026-12-20T15:00:00Z"
