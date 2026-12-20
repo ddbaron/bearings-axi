@@ -12,7 +12,7 @@ Terminal Kanban TUI and AXI-compliant CLI for visualizing [Firstmate](https://gi
   3. **Charted Next** (`gates` with `WARNING` / `NEEDS REPAIR` items pinned at top)
   4. **Recently Landed** (`landed` completions across homes)
 - **Adaptive CLI / TUI:** Bare `bearings-axi` launches the interactive Textual TUI on a TTY and prints a compact TOON board when piped or non-TTY. `bearings-axi board` always prints TOON; `bearings-axi tui` always opens the TUI (exit `2` when not a TTY).
-- **Safe Decision Routing:** Records captain answers (automatically releasing live or `in_flight` work items so work resumes, and closing decision-only tasks), deferrals (`Defer --until YYYY-MM-DD`), and optional reconcile requests (`Request Reconcile` when `bearings-tui` is bound) exclusively through `bin/fm-captain-hold.sh`.
+- **Safe Decision Routing:** Records captain answers, deferrals (`Defer --until YYYY-MM-DD`), and optional reconcile requests (`Request Reconcile` when `bearings-tui` is bound) exclusively through `bin/fm-captain-hold.sh`. In the TUI, the unified Answer button automatically releases live or `in_flight` work items so work resumes and closes decision-only tasks; CLI `bearings-axi decide` requires `--release` to release live work and otherwise records a close.
 - **Non-Interference Guarantee:** Never acquires `state/.lock`, never touches `state/.wake-queue`, watchers, worker inboxes, or `data/backlog.md`. Single-flight background auto-refresh (default 60s, `--refresh 0` to disable, min 15s) retains the last-good board on refresh failure and cleans up subprocess groups on timeout or exit.
 
 ## Install

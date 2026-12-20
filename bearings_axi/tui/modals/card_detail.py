@@ -38,6 +38,7 @@ from ..layout import (
 from .decision import DecisionModal
 from .helpers import (
     _format_card_header,
+    _guard_check_action,
     _hide_dialog,
     _is_missing_task_error,
     _move_button_focus,
@@ -69,6 +70,8 @@ class CardDetailModal(ModalScreen[bool]):
         Binding("c", "open_reconcile", "Reconcile"),
         Binding("v", "preview_report", "Report"),
     ]
+
+    _DISMISS_ACTIONS = frozenset({"close_modal"})
 
     DEFAULT_CSS = """
     CardDetailModal {
@@ -154,6 +157,7 @@ class CardDetailModal(ModalScreen[bool]):
         self._reconcile_bound = False
         self._changed = False
         self._last_focus = None
+        self._guard_active = False
 
     def _format_meta(self, detail: TaskDetail | None = None) -> str:
         c = self._card
@@ -192,18 +196,21 @@ class CardDetailModal(ModalScreen[bool]):
                 yield Static(initial_body, id="card-body", markup=False)
             with Horizontal(id="card-actions"):
                 if self._is_decision_card():
-                    yield Button(
+                    answer_btn = Button(
                         _plain_label("Answer [a]"),
                         id="btn-answer",
                         variant="primary",
                         disabled=True,
                     )
-                    yield Button(_plain_label("Defer [d]"), id="btn-defer", disabled=True)
-                    yield Button(
+                    defer_btn = Button(_plain_label("Defer [d]"), id="btn-defer", disabled=True)
+                    reconcile_btn = Button(
                         _plain_label("Request Reconcile [c]"),
                         id="btn-reconcile",
                         disabled=True,
                     )
+                    for button in (answer_btn, defer_btn, reconcile_btn):
+                        button.display = False
+                        yield button
                 if c.report_path:
                     yield Button(_plain_label("View Report [v]"), id="btn-report")
                 yield Button(_plain_label("Close [q/Esc]"), id="btn-close")
@@ -218,9 +225,13 @@ class CardDetailModal(ModalScreen[bool]):
     def on_resize(self, event: events.Resize) -> None:
         self._update_size_guard(event.size.width, event.size.height)
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return _guard_check_action(self._guard_active, action, self._DISMISS_ACTIONS)
+
     def _update_size_guard(self, width: int, height: int) -> None:
         min_size = card_detail_min_size()
         too_small = is_below_min_size(width, height, min_size)
+        self._guard_active = too_small
         dialog = self.query_one("#card-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:

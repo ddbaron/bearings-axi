@@ -190,6 +190,8 @@ def test_tui_small_terminal_projects_modal_and_resize_recovery(stub_home: StubHo
             notice = app.screen.query_one("#modal-too-small", Static)
             assert dialog.display is True
             assert notice.display is False
+            lv = app.screen.query_one("#projects-list", ListView)
+            assert lv.index == 0
 
             await pilot.resize_terminal(proj_w - 5, proj_h - 3)
             await pilot.pause(0.05)
@@ -198,8 +200,10 @@ def test_tui_small_terminal_projects_modal_and_resize_recovery(stub_home: StubHo
             assert app.screen.focused is None
             assert notice.display is True
             assert f"need {proj_w}x{proj_h}, have {proj_w - 5}x{proj_h - 3}" in str(notice.render())
-            await pilot.press("enter")
-            await pilot.pause(0.05)
+            for key in ("j", "k", "G", "g", "enter"):
+                await pilot.press(key)
+                await pilot.pause(0.02)
+            assert lv.index == 0
             assert isinstance(app.screen, ProjectsModal)
 
             await pilot.resize_terminal(proj_w, proj_h)

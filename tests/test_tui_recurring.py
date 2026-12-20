@@ -149,6 +149,8 @@ notes = "Notes line"
             assert isinstance(app.screen, RecurringModal)
             dialog = app.screen.query_one("#recurring-dialog", Vertical)
             notice = app.screen.query_one("#modal-too-small", Static)
+            lv = app.screen.query_one("#recurring-list", ListView)
+            assert lv.index == 0
 
             await pilot.resize_terminal(modal_w - 1, modal_h - 1)
             await pilot.pause(0.05)
@@ -159,8 +161,10 @@ notes = "Notes line"
             assert f"need {modal_w}x{modal_h}, have {modal_w - 1}x{modal_h - 1}" in str(
                 notice.render()
             )
-            await pilot.press("enter")
-            await pilot.pause(0.05)
+            for key in ("j", "k", "G", "g", "enter"):
+                await pilot.press(key)
+                await pilot.pause(0.02)
+            assert lv.index == 0
             assert isinstance(app.screen, RecurringModal)
 
             await pilot.resize_terminal(modal_w, modal_h)

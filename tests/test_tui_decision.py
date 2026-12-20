@@ -104,6 +104,11 @@ def test_tui_small_terminal_decision_modal_and_resize_recovery(stub_home: StubHo
             assert notice.display is True
             assert f"need {need_w}x{need_h}, have 140x28" in str(notice.render())
             assert "press q to close" in str(notice.render())
+            for key in ("h", "l", "left", "right"):
+                await pilot.press(key)
+                await pilot.pause(0.02)
+                assert app.screen.focused is None
+                assert isinstance(app.screen, DecisionModal)
 
             await pilot.resize_terminal(need_w, need_h)
             await pilot.pause(0.1)

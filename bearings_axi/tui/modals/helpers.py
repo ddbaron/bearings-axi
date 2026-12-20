@@ -52,6 +52,16 @@ def _show_dialog(
         target.focus()
 
 
+def _guard_check_action(
+    guard_active: bool,
+    action: str,
+    allowed_actions: frozenset[str],
+) -> bool | None:
+    if guard_active and action not in allowed_actions:
+        return False
+    return True
+
+
 def _move_button_focus(screen: ModalScreen[object], container_id: str, delta: int) -> None:
     """Move focus between visible, enabled Button widgets inside container_id."""
     buttons = [

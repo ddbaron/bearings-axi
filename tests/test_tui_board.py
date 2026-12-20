@@ -6,6 +6,7 @@ import asyncio
 import json
 
 from textual.containers import Vertical
+from textual.screen import ModalScreen
 from textual.widgets import Input, Static
 
 from bearings_axi.firstmate import resolve_home
@@ -102,6 +103,18 @@ def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> No
             msg = str(notice.render())
             assert f"need {need_w}x{need_h}, have 80x18" in msg
             assert "press q to quit" in msg
+
+            stub_home.clear_calls()
+            for key in ("p", "R", "r", "a", "slash", "H", "j", "l", "enter"):
+                await pilot.press(key)
+                await pilot.pause(0.02)
+            assert not isinstance(app.screen, ModalScreen)
+            assert app._all_decisions is False
+            assert app._project_filter is None
+            assert app._owner_filter is None
+            assert app._query_filter == ""
+            assert not app.query_one("#filter-input", Input).has_class("visible")
+            assert stub_home.read_calls() == []
 
             # Width ok, height still too small
             await pilot.resize_terminal(need_w, need_h - 1)

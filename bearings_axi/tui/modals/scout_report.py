@@ -15,7 +15,7 @@ from ..layout import (
     is_below_min_size,
     scout_report_min_size,
 )
-from .helpers import _hide_dialog, _plain_label, _show_dialog
+from .helpers import _guard_check_action, _hide_dialog, _plain_label, _show_dialog
 
 
 class ScoutReportModal(ModalScreen[None]):
@@ -31,6 +31,8 @@ class ScoutReportModal(ModalScreen[None]):
         Binding("g", "scroll_top", "Top", show=False),
         Binding("G", "scroll_bottom", "Bottom", show=False),
     ]
+
+    _DISMISS_ACTIONS = frozenset({"dismiss_modal"})
 
     DEFAULT_CSS = """
     ScoutReportModal {
@@ -66,6 +68,7 @@ class ScoutReportModal(ModalScreen[None]):
         self._content = content
         self._truncated = truncated
         self._last_focus = None
+        self._guard_active = False
 
     def compose(self) -> ComposeResult:
         with Vertical(id="report-dialog"):
@@ -84,9 +87,13 @@ class ScoutReportModal(ModalScreen[None]):
     def on_resize(self, event: events.Resize) -> None:
         self._update_size_guard(event.size.width, event.size.height)
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return _guard_check_action(self._guard_active, action, self._DISMISS_ACTIONS)
+
     def _update_size_guard(self, width: int, height: int) -> None:
         min_size = scout_report_min_size()
         too_small = is_below_min_size(width, height, min_size)
+        self._guard_active = too_small
         dialog = self.query_one("#report-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:

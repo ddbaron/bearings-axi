@@ -201,6 +201,92 @@ def test_tui_card_detail_dismissed_worker_skips_followup_queries(
     asyncio.run(_run())
 
 
+def test_tui_card_detail_size_guard_blocks_non_dismiss_actions(stub_home: StubHome) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(110, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+            dialog = app.screen.query_one("#card-dialog", Vertical)
+            notice = app.screen.query_one("#modal-too-small", Static)
+            assert dialog.display is False
+            assert notice.display is True
+            for _ in range(60):
+                if app.screen._detail is not None:
+                    break
+                await pilot.pause(0.02)
+            assert app.screen._detail is not None
+            stub_home.clear_calls()
+            scroll = app.screen.query_one("#card-scroll", VerticalScroll)
+            assert scroll.scroll_y == 0
+
+            for key in ("a", "d", "c", "v", "j", "k", "g", "G", "h", "l"):
+                await pilot.press(key)
+                await pilot.pause(0.03)
+                assert isinstance(app.screen, CardDetailModal)
+            assert scroll.scroll_y == 0
+            assert stub_home.read_calls() == []
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+    asyncio.run(_run())
+
+
+def test_tui_card_detail_decision_buttons_hidden_until_hold_confirmed(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    started = threading.Event()
+    release = threading.Event()
+    original_check_hold_open = card_detail_module.check_hold_open
+
+    def _blocked_check_hold_open(*args, **kwargs):
+        started.set()
+        release.wait(timeout=2.0)
+        return original_check_hold_open(*args, **kwargs)
+
+    monkeypatch.setattr(card_detail_module, "check_hold_open", _blocked_check_hold_open)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+            for _ in range(60):
+                if started.is_set():
+                    break
+                await pilot.pause(0.02)
+            assert started.is_set()
+            try:
+                for bid in ("#btn-answer", "#btn-defer", "#btn-reconcile"):
+                    assert app.screen.query_one(bid, Button).display is False
+                await pilot.press("a")
+                await pilot.pause(0.05)
+                assert isinstance(app.screen, CardDetailModal)
+            finally:
+                release.set()
+            for _ in range(60):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.02)
+            assert app.screen.query_one("#btn-answer", Button).display is True
+            assert app.screen.query_one("#btn-defer", Button).display is True
+            assert app.screen.query_one("#btn-reconcile", Button).display is True
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+    asyncio.run(_run())
+
+
 def test_tui_card_detail_real_show_output_full_title_and_vim_motions(stub_home: StubHome) -> None:
     snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
     snap["decisions_open"] = [

@@ -17,7 +17,7 @@ from ..layout import (
     is_below_min_size,
     projects_modal_min_size,
 )
-from .helpers import _hide_dialog, _plain_label, _show_dialog
+from .helpers import _guard_check_action, _hide_dialog, _plain_label, _show_dialog
 
 
 def format_project_row(
@@ -66,6 +66,8 @@ class ProjectsModal(ModalScreen[str | None]):
         Binding("G", "cursor_bottom", "Bottom", show=False),
     ]
 
+    _DISMISS_ACTIONS = frozenset({"cancel"})
+
     DEFAULT_CSS = """
     ProjectsModal {
         align: center middle;
@@ -104,6 +106,7 @@ class ProjectsModal(ModalScreen[str | None]):
         self._current = current_project
         self._choices: list[str | None] = [None] + [s.project.name for s in self._summaries]
         self._last_focus = None
+        self._guard_active = False
 
     def _row_budget(self, width: int) -> tuple[int, int]:
         max_w = max(20, min(82, int(width * 0.92)) - 10)
@@ -155,9 +158,13 @@ class ProjectsModal(ModalScreen[str | None]):
         self._update_size_guard(event.size.width, event.size.height)
         self._refresh_row_labels(event.size.width)
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return _guard_check_action(self._guard_active, action, self._DISMISS_ACTIONS)
+
     def _update_size_guard(self, width: int, height: int) -> None:
         min_size = projects_modal_min_size()
         too_small = is_below_min_size(width, height, min_size)
+        self._guard_active = too_small
         dialog = self.query_one("#projects-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:

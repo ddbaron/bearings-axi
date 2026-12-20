@@ -75,8 +75,11 @@ class BearingsApp(App[int]):
     )
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in self._BOARD_ACTIONS and isinstance(self.screen, ModalScreen):
-            return False
+        if action in self._BOARD_ACTIONS:
+            if isinstance(self.screen, ModalScreen):
+                return False
+            if self._board_too_small and action != "quit_app":
+                return False
         return True
 
     CSS = """
@@ -138,6 +141,7 @@ class BearingsApp(App[int]):
         self._last_good_time: str = ""
         self._refresh_in_flight = False
         self._refresh_pending = False
+        self._board_too_small = False
         self._selected_col = 0
         self._selected_row = 0
 
@@ -169,6 +173,7 @@ class BearingsApp(App[int]):
     def _update_size_guard(self, width: int, height: int) -> None:
         min_size = board_min_size()
         too_small = is_below_min_size(width, height, min_size)
+        self._board_too_small = too_small
         board_main = self.query_one("#board-main", Vertical)
         notice = self.query_one("#too-small-view", Static)
         if too_small:

@@ -22,7 +22,7 @@ from .layout import (
     recurring_detail_min_size,
     recurring_modal_min_size,
 )
-from .modals.helpers import _hide_dialog, _plain_label, _show_dialog
+from .modals.helpers import _guard_check_action, _hide_dialog, _plain_label, _show_dialog
 
 
 def format_recurring_row(job: RecurringJob) -> str:
@@ -44,6 +44,8 @@ class RecurringDetailModal(ModalScreen[None]):
         Binding("g", "scroll_top", "Top", show=False),
         Binding("G", "scroll_bottom", "Bottom", show=False),
     ]
+
+    _DISMISS_ACTIONS = frozenset({"close_modal"})
 
     DEFAULT_CSS = """
     RecurringDetailModal {
@@ -90,6 +92,7 @@ class RecurringDetailModal(ModalScreen[None]):
         self._config = config
         self._job = job
         self._last_focus = None
+        self._guard_active = False
 
     def _build_body(self) -> str:
         j = self._job
@@ -142,9 +145,13 @@ class RecurringDetailModal(ModalScreen[None]):
     def on_resize(self, event: events.Resize) -> None:
         self._update_size_guard(event.size.width, event.size.height)
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return _guard_check_action(self._guard_active, action, self._DISMISS_ACTIONS)
+
     def _update_size_guard(self, width: int, height: int) -> None:
         min_size = recurring_detail_min_size()
         too_small = is_below_min_size(width, height, min_size)
+        self._guard_active = too_small
         dialog = self.query_one("#recurring-detail-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:
@@ -197,6 +204,8 @@ class RecurringModal(ModalScreen[None]):
         Binding("G", "cursor_bottom", "Bottom", show=False),
     ]
 
+    _DISMISS_ACTIONS = frozenset({"close_modal"})
+
     DEFAULT_CSS = """
     RecurringModal {
         align: center middle;
@@ -243,6 +252,7 @@ class RecurringModal(ModalScreen[None]):
         self._result = result if result is not None else load_recurring_jobs(config)
         self._jobs: list[RecurringJob] = list(self._result.jobs)
         self._last_focus = None
+        self._guard_active = False
 
     def compose(self) -> ComposeResult:
         with Vertical(id="recurring-dialog"):
@@ -267,9 +277,13 @@ class RecurringModal(ModalScreen[None]):
     def on_resize(self, event: events.Resize) -> None:
         self._update_size_guard(event.size.width, event.size.height)
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return _guard_check_action(self._guard_active, action, self._DISMISS_ACTIONS)
+
     def _update_size_guard(self, width: int, height: int) -> None:
         min_size = recurring_modal_min_size()
         too_small = is_below_min_size(width, height, min_size)
+        self._guard_active = too_small
         dialog = self.query_one("#recurring-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:
