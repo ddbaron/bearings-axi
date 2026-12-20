@@ -164,6 +164,43 @@ def test_tui_binding_query_failure_surfaces_error_hint(
     asyncio.run(_run())
 
 
+def test_tui_binding_error_with_markup_path_renders_literally(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+    error_text = "Required Firstmate script not found: /tmp/[/]/[bold]/fm/bin/fm-captain-hold.sh"
+
+    def _fail_binding(*args, **kwargs):
+        raise OSError(error_text)
+
+    monkeypatch.setattr(card_detail_module, "check_binding", _fail_binding)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+            notice = app.screen.query_one("#card-notice", Static)
+            for _ in range(60):
+                if notice.has_class("visible"):
+                    break
+                await pilot.pause(0.02)
+            assert notice.has_class("error")
+            assert error_text in str(notice.render())
+            hint = app.screen.query_one("#reconcile-hint", Static)
+            assert hint.has_class("visible")
+            hint_text = str(hint.render())
+            assert error_text in hint_text
+            assert "Reconcile binding unavailable" in hint_text
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+    asyncio.run(_run())
+
+
 def test_tui_card_detail_retry_works_for_non_decision_card(stub_home: StubHome) -> None:
     snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
     snap["decisions_open"] = []

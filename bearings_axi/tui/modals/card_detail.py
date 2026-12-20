@@ -218,7 +218,7 @@ class CardDetailModal(ModalScreen[bool]):
                 if c.report_path:
                     yield Button(_plain_label("View Report [v]"), id="btn-report")
                 yield Button(_plain_label("Close [q/Esc]"), id="btn-close")
-            yield Static("", id="reconcile-hint")
+            yield Static("", id="reconcile-hint", markup=False)
         yield Static("", id="modal-too-small", markup=False)
 
     def on_mount(self) -> None:
