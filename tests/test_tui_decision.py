@@ -99,6 +99,8 @@ def test_tui_small_terminal_decision_modal_and_resize_recovery(stub_home: StubHo
             dialog = app.screen.query_one("#decision-dialog", Vertical)
             notice = app.screen.query_one("#modal-too-small", Static)
             assert dialog.display is False
+            assert dialog.disabled is True
+            assert app.screen.focused is None
             assert notice.display is True
             assert f"need {need_w}x{need_h}, have 140x28" in str(notice.render())
             assert "press q to close" in str(notice.render())
@@ -106,7 +108,11 @@ def test_tui_small_terminal_decision_modal_and_resize_recovery(stub_home: StubHo
             await pilot.resize_terminal(need_w, need_h)
             await pilot.pause(0.1)
             assert dialog.display is True
+            assert dialog.disabled is False
             assert notice.display is False
+            focused = app.screen.focused
+            assert focused is not None
+            assert dialog in focused.ancestors_with_self
             assert_widget_visible(dialog)
             assert app.screen.query_one("#decision-textarea", TextArea).region.height >= 8
             for selector in (
@@ -122,6 +128,7 @@ def test_tui_small_terminal_decision_modal_and_resize_recovery(stub_home: StubHo
             await pilot.resize_terminal(need_w - 1, need_h - 1)
             await pilot.pause(0.05)
             assert dialog.display is False
+            assert dialog.disabled is True
             assert notice.display is True
 
             await pilot.press("q")
@@ -168,11 +175,18 @@ def test_tui_decision_submit_runs_off_event_loop(
                 await pilot.pause(0.05)
                 assert isinstance(app.screen, DecisionModal)
                 assert app.screen.query_one("#submit-decision", Button).disabled
+                assert app.screen.query_one("#cancel-decision", Button).disabled
                 for _ in range(40):
                     if started.is_set():
                         break
                     await pilot.pause(0.02)
                 assert started.is_set()
+                await pilot.press("escape")
+                await pilot.pause(0.05)
+                assert isinstance(app.screen, DecisionModal)
+                await pilot.press("q")
+                await pilot.pause(0.05)
+                assert isinstance(app.screen, DecisionModal)
             finally:
                 release.set()
             for _ in range(100):
@@ -189,6 +203,47 @@ def test_tui_decision_submit_runs_off_event_loop(
             ]
             assert len(hold_calls) == 1
             assert "Option A: Textual" in str(hold_calls[0]["stdin"])
+
+    asyncio.run(_run())
+
+
+def test_tui_decision_submit_unexpected_error_resets_form(
+    stub_home: StubHome, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = resolve_home(str(stub_home.root))
+
+    def _fail_submit(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(decision_module, "submit_answer", _fail_submit)
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            app.screen.query_one("#decision-textarea", TextArea).load_text("Option A: Textual")
+            await pilot.click("#submit-decision")
+            error = app.screen.query_one("#decision-error", Static)
+            for _ in range(50):
+                if "disk full" in str(error.render()):
+                    break
+                await pilot.pause(0.02)
+            assert "disk full" in str(error.render())
+            assert isinstance(app.screen, DecisionModal)
+            assert not app.screen.query_one("#submit-decision", Button).disabled
+            assert not app.screen.query_one("#cancel-decision", Button).disabled
+            await pilot.press("escape")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, DecisionModal)
 
     asyncio.run(_run())
 

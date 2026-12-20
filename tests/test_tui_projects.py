@@ -194,13 +194,22 @@ def test_tui_small_terminal_projects_modal_and_resize_recovery(stub_home: StubHo
             await pilot.resize_terminal(proj_w - 5, proj_h - 3)
             await pilot.pause(0.05)
             assert dialog.display is False
+            assert dialog.disabled is True
+            assert app.screen.focused is None
             assert notice.display is True
             assert f"need {proj_w}x{proj_h}, have {proj_w - 5}x{proj_h - 3}" in str(notice.render())
+            await pilot.press("enter")
+            await pilot.pause(0.05)
+            assert isinstance(app.screen, ProjectsModal)
 
             await pilot.resize_terminal(proj_w, proj_h)
             await pilot.pause(0.1)
             assert dialog.display is True
+            assert dialog.disabled is False
             assert notice.display is False
+            focused = app.screen.focused
+            assert focused is not None
+            assert dialog in focused.ancestors_with_self
             assert_widget_visible(dialog)
             lv = app.screen.query_one("#projects-list", ListView)
             assert_widget_visible(lv)

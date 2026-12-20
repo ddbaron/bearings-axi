@@ -15,7 +15,7 @@ from ..layout import (
     is_below_min_size,
     scout_report_min_size,
 )
-from .helpers import _plain_label
+from .helpers import _hide_dialog, _plain_label, _show_dialog
 
 
 class ScoutReportModal(ModalScreen[None]):
@@ -65,6 +65,7 @@ class ScoutReportModal(ModalScreen[None]):
         self._title = title
         self._content = content
         self._truncated = truncated
+        self._last_focus = None
 
     def compose(self) -> ComposeResult:
         with Vertical(id="report-dialog"):
@@ -89,12 +90,19 @@ class ScoutReportModal(ModalScreen[None]):
         dialog = self.query_one("#report-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:
+            if dialog.display:
+                self._last_focus = _hide_dialog(dialog)
             notice.update(format_too_small_message(min_size, width, height, action="close"))
-            dialog.display = False
             notice.display = True
         else:
+            was_hidden = not dialog.display
             notice.display = False
-            dialog.display = True
+            if was_hidden:
+                _show_dialog(dialog, self._last_focus)
+                self._last_focus = None
+            else:
+                dialog.disabled = False
+                dialog.display = True
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "close-report":

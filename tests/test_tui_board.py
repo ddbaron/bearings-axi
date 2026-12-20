@@ -96,6 +96,8 @@ def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> No
             board_main = app.query_one("#board-main", Vertical)
             notice = app.query_one("#too-small-view", Static)
             assert board_main.display is False
+            assert board_main.disabled is True
+            assert app.screen.focused is None
             assert notice.display is True
             msg = str(notice.render())
             assert f"need {need_w}x{need_h}, have 80x18" in msg
@@ -112,7 +114,11 @@ def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> No
             await pilot.resize_terminal(need_w, need_h)
             await pilot.pause(0.1)
             assert board_main.display is True
+            assert board_main.disabled is False
             assert notice.display is False
+            focused = app.screen.focused
+            assert focused is not None
+            assert board_main in focused.ancestors_with_self
             assert_widget_visible(board_main)
             columns = list(app.query(KanbanColumn))
             assert len(columns) == 4
@@ -127,6 +133,7 @@ def test_tui_small_terminal_board_and_resize_recovery(stub_home: StubHome) -> No
             await pilot.resize_terminal(need_w - 1, need_h)
             await pilot.pause(0.05)
             assert board_main.display is False
+            assert board_main.disabled is True
             assert notice.display is True
             assert f"have {need_w - 1}x{need_h}" in str(notice.render())
 

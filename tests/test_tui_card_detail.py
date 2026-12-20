@@ -420,6 +420,8 @@ def test_tui_small_terminal_card_detail_modal_and_resize_recovery(stub_home: Stu
             await pilot.resize_terminal(det_w - 10, det_h - 4)
             await pilot.pause(0.05)
             assert dialog.display is False
+            assert dialog.disabled is True
+            assert app.screen.focused is None
             assert notice.display is True
             assert f"need {det_w}x{det_h}, have {det_w - 10}x{det_h - 4}" in str(notice.render())
             assert "press q to close" in str(notice.render())
@@ -427,7 +429,11 @@ def test_tui_small_terminal_card_detail_modal_and_resize_recovery(stub_home: Stu
             await pilot.resize_terminal(det_w, det_h)
             await pilot.pause(0.1)
             assert dialog.display is True
+            assert dialog.disabled is False
             assert notice.display is False
+            focused = app.screen.focused
+            assert focused is not None
+            assert dialog in focused.ancestors_with_self
             assert_widget_visible(dialog)
             scroll = app.screen.query_one("#card-scroll", VerticalScroll)
             assert_widget_visible(scroll)

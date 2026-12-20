@@ -153,15 +153,24 @@ notes = "Notes line"
             await pilot.resize_terminal(modal_w - 1, modal_h - 1)
             await pilot.pause(0.05)
             assert dialog.display is False
+            assert dialog.disabled is True
+            assert app.screen.focused is None
             assert notice.display is True
             assert f"need {modal_w}x{modal_h}, have {modal_w - 1}x{modal_h - 1}" in str(
                 notice.render()
             )
+            await pilot.press("enter")
+            await pilot.pause(0.05)
+            assert isinstance(app.screen, RecurringModal)
 
             await pilot.resize_terminal(modal_w, modal_h)
             await pilot.pause(0.1)
             assert dialog.display is True
+            assert dialog.disabled is False
             assert notice.display is False
+            focused = app.screen.focused
+            assert focused is not None
+            assert dialog in focused.ancestors_with_self
             assert_widget_visible(dialog)
             lv = app.screen.query_one("#recurring-list", ListView)
             assert_widget_visible(lv)
@@ -181,6 +190,8 @@ notes = "Notes line"
             await pilot.resize_terminal(detail_w - 1, detail_h - 1)
             await pilot.pause(0.05)
             assert detail_dialog.display is False
+            assert detail_dialog.disabled is True
+            assert app.screen.focused is None
             assert detail_notice.display is True
             assert f"need {detail_w}x{detail_h}, have {detail_w - 1}x{detail_h - 1}" in str(
                 detail_notice.render()
@@ -189,7 +200,11 @@ notes = "Notes line"
             await pilot.resize_terminal(detail_w, detail_h)
             await pilot.pause(0.1)
             assert detail_dialog.display is True
+            assert detail_dialog.disabled is False
             assert detail_notice.display is False
+            focused = app.screen.focused
+            assert focused is not None
+            assert detail_dialog in focused.ancestors_with_self
             assert_widget_visible(detail_dialog)
             title = app.screen.query_one("#recurring-detail-title", Static)
             assert_widget_visible(title)

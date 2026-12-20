@@ -38,10 +38,12 @@ from ..layout import (
 from .decision import DecisionModal
 from .helpers import (
     _format_card_header,
+    _hide_dialog,
     _is_missing_task_error,
     _move_button_focus,
     _plain_label,
     _screen_is_attached,
+    _show_dialog,
 )
 from .scout_report import ScoutReportModal
 
@@ -151,6 +153,7 @@ class CardDetailModal(ModalScreen[bool]):
         self._release_on_answer = False
         self._reconcile_bound = False
         self._changed = False
+        self._last_focus = None
 
     def _format_meta(self, detail: TaskDetail | None = None) -> str:
         c = self._card
@@ -221,12 +224,19 @@ class CardDetailModal(ModalScreen[bool]):
         dialog = self.query_one("#card-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:
+            if dialog.display:
+                self._last_focus = _hide_dialog(dialog)
             notice.update(format_too_small_message(min_size, width, height, action="close"))
-            dialog.display = False
             notice.display = True
         else:
+            was_hidden = not dialog.display
             notice.display = False
-            dialog.display = True
+            if was_hidden:
+                _show_dialog(dialog, self._last_focus)
+                self._last_focus = None
+            else:
+                dialog.disabled = False
+                dialog.display = True
 
     def _render_snapshot_fallback(self) -> str:
         c = self._card

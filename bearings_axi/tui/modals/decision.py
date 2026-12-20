@@ -17,7 +17,13 @@ from ..layout import (
     format_too_small_message,
     is_below_min_size,
 )
-from .helpers import _move_button_focus, _plain_label, _screen_is_attached
+from .helpers import (
+    _hide_dialog,
+    _move_button_focus,
+    _plain_label,
+    _screen_is_attached,
+    _show_dialog,
+)
 
 
 class DecisionModal(ModalScreen[DecisionResult | None]):
@@ -91,6 +97,7 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
         self._existing_reason = existing_reason
         self._tracker = tracker
         self._submitting = False
+        self._last_focus = None
 
     def compose(self) -> ComposeResult:
         titles = {
@@ -157,16 +164,24 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
         dialog = self.query_one("#decision-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:
+            if dialog.display:
+                self._last_focus = _hide_dialog(dialog)
             notice.update(format_too_small_message(min_size, width, height, action="close"))
-            dialog.display = False
             notice.display = True
         else:
+            was_hidden = not dialog.display
             notice.display = False
-            dialog.display = True
+            if was_hidden:
+                _show_dialog(dialog, self._last_focus)
+                self._last_focus = None
+            else:
+                dialog.disabled = False
+                dialog.display = True
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "cancel-decision":
-            self.dismiss(None)
+            if not self._submitting:
+                self.dismiss(None)
             return
         if event.button.id == "submit-decision":
             self._submit()
@@ -190,6 +205,7 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
         self._set_error("")
         self._submitting = True
         self.query_one("#submit-decision", Button).disabled = True
+        self.query_one("#cancel-decision", Button).disabled = True
         self._run_submit(mode, answer, label, until, reason, note)
 
     @work(thread=True, exclusive=True)
@@ -233,6 +249,8 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
                 )
         except CliError as exc:
             error_message = exc.message
+        except Exception as exc:
+            error_message = f"Decision failed: {exc}"
         if not _screen_is_attached(self):
             return
         try:
@@ -249,6 +267,7 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
             return
         self._submitting = False
         self.query_one("#submit-decision", Button).disabled = False
+        self.query_one("#cancel-decision", Button).disabled = False
         if error_message:
             self._set_error(error_message)
             return
@@ -258,9 +277,12 @@ class DecisionModal(ModalScreen[DecisionResult | None]):
         return isinstance(self.focused, (Input, TextArea))
 
     def action_cancel(self) -> None:
-        self.dismiss(None)
+        if not self._submitting:
+            self.dismiss(None)
 
     def action_cancel_if_not_typing(self) -> None:
+        if self._submitting:
+            return
         if (
             not self._is_text_input_focused()
             or not self.query_one("#decision-dialog", Vertical).display

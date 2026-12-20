@@ -173,11 +173,14 @@ class BearingsApp(App[int]):
         notice = self.query_one("#too-small-view", Static)
         if too_small:
             notice.update(format_too_small_message(min_size, width, height, action="quit"))
+            board_main.disabled = True
             board_main.display = False
             notice.display = True
+            self.set_focus(None)
         else:
             was_hidden = not board_main.display
             notice.display = False
+            board_main.disabled = False
             board_main.display = True
             if was_hidden and self._last_good_board is not None:
                 self._focus_current_card()

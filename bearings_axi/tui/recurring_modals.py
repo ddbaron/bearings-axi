@@ -22,7 +22,7 @@ from .layout import (
     recurring_detail_min_size,
     recurring_modal_min_size,
 )
-from .modals.helpers import _plain_label
+from .modals.helpers import _hide_dialog, _plain_label, _show_dialog
 
 
 def format_recurring_row(job: RecurringJob) -> str:
@@ -89,6 +89,7 @@ class RecurringDetailModal(ModalScreen[None]):
         super().__init__()
         self._config = config
         self._job = job
+        self._last_focus = None
 
     def _build_body(self) -> str:
         j = self._job
@@ -147,12 +148,19 @@ class RecurringDetailModal(ModalScreen[None]):
         dialog = self.query_one("#recurring-detail-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:
+            if dialog.display:
+                self._last_focus = _hide_dialog(dialog)
             notice.update(format_too_small_message(min_size, width, height, action="close"))
-            dialog.display = False
             notice.display = True
         else:
+            was_hidden = not dialog.display
             notice.display = False
-            dialog.display = True
+            if was_hidden:
+                _show_dialog(dialog, self._last_focus)
+                self._last_focus = None
+            else:
+                dialog.disabled = False
+                dialog.display = True
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "close-recurring-detail":
@@ -234,6 +242,7 @@ class RecurringModal(ModalScreen[None]):
         self._config = config
         self._result = result if result is not None else load_recurring_jobs(config)
         self._jobs: list[RecurringJob] = list(self._result.jobs)
+        self._last_focus = None
 
     def compose(self) -> ComposeResult:
         with Vertical(id="recurring-dialog"):
@@ -264,15 +273,24 @@ class RecurringModal(ModalScreen[None]):
         dialog = self.query_one("#recurring-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:
+            if dialog.display:
+                self._last_focus = _hide_dialog(dialog)
             notice.update(format_too_small_message(min_size, width, height, action="close"))
-            dialog.display = False
             notice.display = True
         else:
             was_hidden = not dialog.display
             notice.display = False
-            dialog.display = True
-            if was_hidden and self._jobs:
-                self.query_one("#recurring-list", ListView).focus()
+            if was_hidden:
+                fallback = (
+                    self.query_one("#recurring-list", ListView)
+                    if self._jobs
+                    else self.query_one("#close-recurring", Button)
+                )
+                _show_dialog(dialog, self._last_focus, fallback=fallback)
+                self._last_focus = None
+            else:
+                dialog.disabled = False
+                dialog.display = True
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         idx = event.list_view.index

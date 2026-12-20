@@ -17,7 +17,7 @@ from ..layout import (
     is_below_min_size,
     projects_modal_min_size,
 )
-from .helpers import _plain_label
+from .helpers import _hide_dialog, _plain_label, _show_dialog
 
 
 def format_project_row(
@@ -103,6 +103,7 @@ class ProjectsModal(ModalScreen[str | None]):
         self._summaries = list(summaries)
         self._current = current_project
         self._choices: list[str | None] = [None] + [s.project.name for s in self._summaries]
+        self._last_focus = None
 
     def _row_budget(self, width: int) -> tuple[int, int]:
         max_w = max(20, min(82, int(width * 0.92)) - 10)
@@ -160,15 +161,23 @@ class ProjectsModal(ModalScreen[str | None]):
         dialog = self.query_one("#projects-dialog", Vertical)
         notice = self.query_one("#modal-too-small", Static)
         if too_small:
+            if dialog.display:
+                self._last_focus = _hide_dialog(dialog)
             notice.update(format_too_small_message(min_size, width, height, action="close"))
-            dialog.display = False
             notice.display = True
         else:
             was_hidden = not dialog.display
             notice.display = False
-            dialog.display = True
             if was_hidden:
-                self.query_one("#projects-list", ListView).focus()
+                _show_dialog(
+                    dialog,
+                    self._last_focus,
+                    fallback=self.query_one("#projects-list", ListView),
+                )
+                self._last_focus = None
+            else:
+                dialog.disabled = False
+                dialog.display = True
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         idx = event.list_view.index
