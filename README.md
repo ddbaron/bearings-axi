@@ -39,6 +39,7 @@ bearings-axi show <task-id> --full
 bearings-axi decide <task-id> --answer "Option A: Python + Textual"
 bearings-axi defer <task-id> --until 2026-12-31 --reason "Revisit after launch"
 bearings-axi projects
+bearings-axi recurring
 ```
 
 ## TUI Keybindings
@@ -50,6 +51,7 @@ bearings-axi projects
 | `Enter` | Open card detail modal |
 | `/` | Filter cards by project, repo, id, or title |
 | `p` | Open Projects drawer / picker |
+| `R` | Open Recurring jobs view (read-only) |
 | `H` | Cycle home filter (`All homes`, `(main)`, secondmates) |
 | `a` | Toggle `--all-decisions` |
 | `r` | Manual refresh (coalesced single-flight) |

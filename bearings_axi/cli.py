@@ -11,6 +11,7 @@ from .commands import (
     cmd_defer,
     cmd_doctor,
     cmd_projects,
+    cmd_recurring,
     cmd_show,
     cmd_tui,
 )
@@ -54,6 +55,10 @@ _COMMAND_SPECS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"home", "fm-root", "timeout"}),
         frozenset(),
     ),
+    "recurring": (
+        frozenset({"home", "fm-root"}),
+        frozenset(),
+    ),
     "doctor": (
         frozenset({"home", "fm-root", "timeout"}),
         frozenset(),
@@ -70,6 +75,7 @@ Usage:
   {PROG} decide <task-id> --answer TEXT [--label TEXT] [--release]
   {PROG} defer <task-id> --until YYYY-MM-DD [--reason TEXT]
   {PROG} projects [options]     List registered projects from data/projects.md
+  {PROG} recurring [options]    List recurring jobs from data/recurring.toml
   {PROG} doctor [options]       Check Firstmate home, scripts, and snapshot health
   {PROG} --version | -v | -V    Print version
 
@@ -109,7 +115,11 @@ _SUBCOMMAND_HELP: dict[str, str] = {
     ),
     "projects": (
         f"Usage: {PROG} projects [--home PATH] [--fm-root PATH] [--timeout SECONDS]\n\n"
-        f"List projects registered in data/projects.md with delivery posture and active counts.\n"
+        "List registered projects from data/projects.md with posture and status breakdown.\n"
+    ),
+    "recurring": (
+        f"Usage: {PROG} recurring [--home PATH] [--fm-root PATH]\n\n"
+        f"List recurring jobs from data/recurring.toml with schedule, runner, and last activity.\n"
     ),
     "doctor": (
         f"Usage: {PROG} doctor [--home PATH] [--fm-root PATH] [--timeout SECONDS]\n\n"
@@ -237,6 +247,8 @@ def main(
             return cmd_defer(parsed)
         if first == "projects":
             return cmd_projects(parsed)
+        if first == "recurring":
+            return cmd_recurring(parsed)
         if first == "doctor":
             return cmd_doctor(parsed)
         if first == "tui":

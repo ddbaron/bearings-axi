@@ -26,7 +26,7 @@ def test_help_flags(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["--help"]) == 0
     assert "Terminal Kanban TUI" in capsys.readouterr().out
 
-    for cmd in ("tui", "board", "show", "decide", "defer", "projects", "doctor"):
+    for cmd in ("tui", "board", "show", "decide", "defer", "projects", "recurring", "doctor"):
         assert cli_main([cmd, "--help"]) == 0
         out = capsys.readouterr().out
         assert f"bearings-axi {cmd}" in out
@@ -192,3 +192,60 @@ def test_projects_command_sorts_by_latest_activity_with_real_snapshot_shape(
     task_calls = [c for c in stub_home.read_calls() if c["script"] == "fm-tasks-axi.sh"]
     assert len(task_calls) == 1
     assert task_calls[0]["argv"] == ["list", "--fields", "created,closed", "--limit", "1000"]
+
+
+def test_recurring_command_toon_output_and_missing_file(
+    stub_home: StubHome, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Missing recurring.toml -> calm status note, exit 0, zero subprocess calls
+    stub_home.clear_calls()
+    rc_missing = cli_main(["recurring", "--home", str(stub_home.root)])
+    assert rc_missing == 0
+    dec_missing = toon_format.decode(capsys.readouterr().out)
+    assert dec_missing["job_count"] == 0
+    assert dec_missing["jobs"] == []
+    assert "No recurring jobs file found" in dec_missing["status"]
+    assert stub_home.read_calls() == []
+
+    # Valid recurring.toml with one present activity file and one missing activity file
+    act_file = stub_home.root / "state" / "check.stamp"
+    act_file.parent.mkdir(parents=True, exist_ok=True)
+    act_file.write_text("ok\n", encoding="utf-8")
+    (stub_home.root / "data" / "recurring.toml").write_text(
+        """
+[[job]]
+id = "fleet-check"
+name = "Fleet Health Check"
+schedule = "Every 30m"
+runner = "firstmate"
+source = "bin/fm-check.sh"
+project = "bearings-axi"
+activity = "state/check.stamp"
+
+[[job]]
+id = "weekly-tidy"
+name = "Weekly Tidy"
+schedule = "Sundays 04:00"
+runner = "launchd"
+source = "com.example.tidy.plist"
+activity = "state/absent.stamp"
+""",
+        encoding="utf-8",
+    )
+
+    rc = cli_main(["recurring", "--home", str(stub_home.root)])
+    assert rc == 0
+    dec = toon_format.decode(capsys.readouterr().out)
+    assert dec["job_count"] == 2
+    assert "status" not in dec
+    assert dec["jobs"][0]["id"] == "fleet-check"
+    assert dec["jobs"][0]["name"] == "Fleet Health Check"
+    assert dec["jobs"][0]["schedule"] == "Every 30m"
+    assert dec["jobs"][0]["runner"] == "firstmate"
+    assert dec["jobs"][0]["project"] == "bearings-axi"
+    assert dec["jobs"][0]["last_activity"] == "just now"
+    assert dec["jobs"][1]["id"] == "weekly-tidy"
+    assert dec["jobs"][1]["project"] == "-"
+    assert dec["jobs"][1]["last_activity"] == "-"
+    # Strictly read-only: no firstmate scripts invoked
+    assert stub_home.read_calls() == []

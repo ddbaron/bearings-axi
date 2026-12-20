@@ -30,6 +30,7 @@ from .firstmate import (
 )
 from .output import write_document
 from .projects import load_projects
+from .recurring import load_recurring_jobs
 
 
 def _parse_timeout(raw: str | None) -> float:
@@ -271,6 +272,36 @@ def cmd_projects(cmd: ParsedCommand) -> int:
         doc["status"] = "No projects registered in data/projects.md"
     if snapshot_warning:
         doc["snapshot_warning"] = snapshot_warning
+    write_document(doc)
+    return int(ExitCode.OK)
+
+
+def cmd_recurring(cmd: ParsedCommand) -> int:
+    if cmd.positionals:
+        raise usage_error(
+            f"Unexpected positional argument(s) for recurring: {' '.join(cmd.positionals)}",
+            ["bearings-axi recurring --help"],
+        )
+    config = resolve_home(cmd.options.get("home"), cmd.options.get("fm-root"))
+    result = load_recurring_jobs(config)
+    rows = [
+        {
+            "id": j.id,
+            "name": j.name,
+            "schedule": j.schedule,
+            "runner": j.runner,
+            "project": j.project or "-",
+            "last_activity": j.last_activity,
+        }
+        for j in result.jobs
+    ]
+    doc: dict[str, object] = {
+        "home": str(config.fm_home),
+        "job_count": len(rows),
+        "jobs": rows,
+    }
+    if result.notice:
+        doc["status"] = result.notice
     write_document(doc)
     return int(ExitCode.OK)
 

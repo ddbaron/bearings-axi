@@ -24,6 +24,7 @@ from ..firstmate import ProcessTracker, fetch_snapshot, fetch_task_metadata
 from ..projects import load_projects
 from .layout import board_min_size, format_too_small_message, is_below_min_size
 from .modals import CardDetailModal, ProjectsModal
+from .recurring_modals import RecurringModal
 from .widgets import FleetStatusBar, KanbanCard, KanbanColumn
 
 
@@ -37,6 +38,7 @@ class BearingsApp(App[int]):
         Binding("r", "refresh_board", "Refresh"),
         Binding("slash", "focus_filter", "Filter"),
         Binding("p", "open_projects", "Projects"),
+        Binding("R", "open_recurring", "Recurring"),
         Binding("H", "cycle_home", "Home"),
         Binding("a", "toggle_all_decisions", "All Decisions"),
         Binding("h", "move_left", "Left", show=False),
@@ -414,6 +416,9 @@ class BearingsApp(App[int]):
             ),
             callback=_after_project,
         )
+
+    def action_open_recurring(self) -> None:
+        self.push_screen(RecurringModal(self._config))
 
     def action_cycle_home(self) -> None:
         if self._last_good_board is None:
