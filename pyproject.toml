@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bearings-axi"
+dynamic = ["version"]
+description = "Terminal Kanban TUI and AXI CLI for visualizing Firstmate projects, tasks, and captain decisions."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Derek Baron" }]
+dependencies = [
+    "textual>=3.0",
+    "toon-format>=1.2,<2",
+]
+
+[project.urls]
+Repository = "https://github.com/ddbaron/bearings-axi"
+
+[project.scripts]
+bearings-axi = "bearings_axi._entry:main"
+
+[tool.setuptools]
+packages = ["bearings_axi", "bearings_axi.tui", "bearings_axi.tui.modals"]
+
+[tool.setuptools.dynamic]
+version = { attr = "bearings_axi._version.VERSION" }
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

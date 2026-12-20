@@ -1,0 +1,18 @@
+id: call-design-1
+title: "Choose TUI framework: Option A (Textual) vs Option B (Bubble Tea)"
+state: open
+blocked: false
+blocked_by: ""
+held: true
+hold_reason: "Choose TUI framework: Option A (Python + Textual) vs Option B (Go + Bubble Tea)"
+hold_kind: captain
+hold_until: ""
+kind: captain
+repo: bearings-axi
+priority: high
+created: "2026-12-19"
+closed: ""
+deps: []
+links[1]:
+  https://github.com/ddbaron/bearings-axi
+body: "Captain hold set: 2026-12-19T10:00:00Z\nCaptain hold origin: bearings-axi-design\n\nPlease pick Option A or Option B."

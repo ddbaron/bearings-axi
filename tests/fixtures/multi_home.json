@@ -1,0 +1,54 @@
+{
+  "schema": "fm-bearings.v1",
+  "home": "test-home/firstmate",
+  "generated": "2026-12-20T14:15:00Z",
+  "prs": "omitted",
+  "contributions": {
+    "known": 6,
+    "checked": 5,
+    "complete": false,
+    "proven_clear": false,
+    "captain": []
+  },
+  "in_flight": [
+    {
+      "id": "mate-east/east-task-1",
+      "kind": "ship",
+      "state": "working",
+      "repo": "alpha-service",
+      "name": "East worker build",
+      "doing": "Running pytest"
+    }
+  ],
+  "secondmates": [
+    {"id": "mate-east", "state": "working", "source": "structured-home", "freshness": "live"},
+    {"id": "mate-west", "state": "idle", "source": "remote-ledger-cache", "freshness": "cached"},
+    {"id": "mate-north", "state": "unavailable", "source": "none", "freshness": "unavailable"},
+    {"id": "mate-south", "state": "contradiction", "source": "structured-home", "freshness": "contradiction"}
+  ],
+  "secondmate_reconcile": [],
+  "decisions_open": [
+    {
+      "id": "mate-east/east-call-1",
+      "key": "east-call-1",
+      "verb": "captain-hold",
+      "summary": "Remote secondmate decision",
+      "question": "Approve east deployment?",
+      "owner": "mate-east"
+    }
+  ],
+  "landed": [
+    {
+      "id": "mate-west/west-done-1",
+      "what": "West feature landed",
+      "artifact": "https://github.com/example/alpha-service/pull/77",
+      "owner": "mate-west"
+    }
+  ],
+  "gates": [],
+  "reports": [],
+  "recorded_prs": [],
+  "omitted": [
+    {"surface": "secondmate mate-west served from cached home ledger", "reveal": "inspect remote route"}
+  ]
+}

@@ -1,0 +1,440 @@
+"""Headless Textual tests for the card detail modal and Answer flows."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+from textual.containers import VerticalScroll
+from textual.widgets import Button, Static, TextArea
+
+from bearings_axi.firstmate import resolve_home
+from bearings_axi.tui.app import BearingsApp
+from bearings_axi.tui.modals import CardDetailModal, DecisionModal, ScoutReportModal
+
+from .conftest import FIXTURES_DIR, StubHome
+from .tui_helpers import wait_for_board
+
+
+def test_tui_open_card_preview_report_and_submit_answer(stub_home: StubHome) -> None:
+    stub_home.configure(reconcile_bound=True)
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            # First focused card is call-design-1 in Captain's Call
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            # Wait for live detail worker to enable buttons
+            for _ in range(30):
+                btn = app.screen.query_one("#btn-answer", Button)
+                if not btn.disabled:
+                    break
+                await pilot.pause(0.05)
+            assert not app.screen.query_one("#btn-answer", Button).disabled
+            assert not app.screen.query_one("#btn-reconcile", Button).disabled
+            assert str(app.screen.query_one("#btn-answer", Button).label) == "Answer & Close [a]"
+            assert str(app.screen.query_one("#btn-defer", Button).label) == "Defer [d]"
+            assert (
+                str(app.screen.query_one("#btn-reconcile", Button).label) == "Request Reconcile [c]"
+            )
+            assert str(app.screen.query_one("#btn-report", Button).label) == "View Report [v]"
+            assert str(app.screen.query_one("#btn-close", Button).label) == "Close [q/Esc]"
+
+            # Preview linked scout report
+            await pilot.press("v")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, ScoutReportModal)
+            await pilot.press("escape")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, CardDetailModal)
+
+            # Open Answer decision modal and submit
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            ta = app.screen.query_one("#decision-textarea", TextArea)
+            ta.load_text("Option A: Python + Textual")
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await wait_for_board(app, pilot)
+
+            # Modal dismissed and answer recorded via fm-captain-hold.sh
+            assert not isinstance(app.screen, DecisionModal)
+            calls = stub_home.read_calls()
+            hold_calls = [
+                c
+                for c in calls
+                if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "answers"
+            ]
+            assert len(hold_calls) == 1
+            assert "Option A: Python + Textual" in str(hold_calls[0]["stdin"])
+
+    asyncio.run(_run())
+
+
+def test_tui_card_detail_real_show_output_full_title_and_vim_motions(stub_home: StubHome) -> None:
+    snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = [
+        {
+            "id": "tp2604-infra-dev",
+            "title": "TP-2604: Provision dev infrastructure...",
+            "question": "Approve dev cluster sizing?",
+            "hold_bucket": "live",
+        }
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(snap),
+        task_detail_fixture="real_task_show_tp2604.toon",
+        open_hold_ids=["tp2604-infra-dev"],
+        reconcile_bound=True,
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(120, 32)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+
+            title_text = str(app.screen.query_one("#card-title", Static).render())
+            assert "\u2014" not in title_text
+            assert (
+                "tp2604-infra-dev: TP-2604: Provision dev infrastructure cluster "
+                "with automated staging rollout and health verification"
+            ) in title_text
+
+            body_text = str(app.screen.query_one("#card-body", Static).render())
+            assert "Hold reason:" in body_text
+            assert "Approve dev cluster sizing" in body_text
+            assert "State: in_flight" in body_text
+            assert "Held: yes (captain)" in body_text
+            assert "Created: 2026-12-20" in body_text
+            assert "state=-" not in body_text
+            assert "state=" not in body_text
+
+            # Vim scrolling in card detail modal (j/k/G/g)
+            scroll = app.screen.query_one("#card-scroll", VerticalScroll)
+            assert scroll.scroll_y == 0
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert scroll.scroll_y > 0
+            await pilot.press("k")
+            await pilot.pause(0.05)
+            assert scroll.scroll_y == 0
+            await pilot.press("G")
+            await pilot.pause(0.05)
+            assert scroll.scroll_y > 0
+            await pilot.press("g")
+            await pilot.pause(0.05)
+            assert scroll.scroll_y == 0
+
+            # Vim h/l moves focus between enabled buttons in #card-actions
+            await pilot.press("l")
+            await pilot.pause(0.05)
+            first_btn = app.screen.focused
+            assert isinstance(first_btn, Button)
+            await pilot.press("l")
+            await pilot.pause(0.05)
+            second_btn = app.screen.focused
+            assert isinstance(second_btn, Button)
+            assert second_btn.id != first_btn.id
+            await pilot.press("h")
+            await pilot.pause(0.05)
+            assert app.screen.focused is first_btn
+
+            # q closes card detail modal
+            await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, CardDetailModal)
+
+    asyncio.run(_run())
+
+
+def test_tui_underway_card_missing_backlog_note_header_dedup_and_close_only(
+    stub_home: StubHome,
+) -> None:
+    snap = json.loads((FIXTURES_DIR / "real_shape_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = []
+    snap["in_flight"] = [
+        {
+            "id": "tp2604-v1-build",
+            "kind": "ship",
+            "state": "done",
+            "repo": "alpha-service",
+            "name": "tp2604-v1-build",
+            "doing": "Awaiting local landing",
+        }
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(snap),
+        tasks_rc=1,
+        tasks_stderr='error: "Task \\"tp2604-v1-build\\" not found in this backlog"',
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            # Wait for live detail worker to finish applying fallback notice
+            notice = app.screen.query_one("#card-notice", Static)
+            for _ in range(30):
+                if notice.has_class("visible"):
+                    break
+                await pilot.pause(0.05)
+
+            # 1) Calm note without raw error text or escaped quotes
+            notice_text = str(notice.render())
+            assert notice_text == "No backlog record for this task; showing board data."
+            assert not notice.has_class("error")
+            assert '\\"' not in notice_text
+            assert "Could not load task" not in notice_text
+
+            # 2) Header shows id once when title repeats id
+            title_text = str(app.screen.query_one("#card-title", Static).render())
+            assert title_text == "tp2604-v1-build"
+
+            # 3) Non-decision Underway card shows only Close (no Answer/Release/Defer/Reconcile)
+            action_buttons = [btn.id for btn in app.screen.query("#card-actions Button")]
+            assert action_buttons == ["btn-close"]
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+
+    asyncio.run(_run())
+
+
+def test_tui_card_detail_unexpected_error_preserves_message_and_closed_hold_hides_actions(
+    stub_home: StubHome,
+) -> None:
+    snap = json.loads((FIXTURES_DIR / "real_shape_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = [
+        {
+            "id": "call-alpha-1",
+            "key": "call-alpha-1",
+            "verb": "decide",
+            "summary": "Confirm alpha rollout window",
+            "question": "Ship tonight?",
+            "owner": "(main)",
+        }
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(snap),
+        tasks_rc=1,
+        tasks_stderr="database lock timeout",
+        open_hold_ids=[],
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            notice = app.screen.query_one("#card-notice", Static)
+            for _ in range(30):
+                if notice.has_class("visible"):
+                    break
+                await pilot.pause(0.05)
+
+            # Unexpected error keeps real error text and error styling
+            notice_text = str(notice.render())
+            assert notice.has_class("error")
+            assert "database lock timeout" in notice_text
+
+            # When hold is no longer open, decision buttons are hidden and only Close stays visible
+            visible_buttons = [
+                btn.id for btn in app.screen.query("#card-actions Button") if btn.display
+            ]
+            assert visible_buttons == ["btn-close"]
+
+            await pilot.press("q")
+            await pilot.pause(0.1)
+
+    asyncio.run(_run())
+
+
+def test_tui_unified_answer_releases_in_flight_work_and_closes_decision_only(
+    stub_home: StubHome,
+) -> None:
+    """Regression: answering an in-flight/live work item releases it; decision-only closes it."""
+    # Case 1: in_flight work item (tp2604-infra-dev) -> Answer & Resume Work -> release mode
+    snap = json.loads((FIXTURES_DIR / "active_fleet.json").read_text(encoding="utf-8"))
+    snap["decisions_open"] = [
+        {
+            "id": "tp2604-infra-dev",
+            "title": "TP-2604: Provision dev infrastructure",
+            "question": "Approve dev cluster sizing?",
+            "hold_bucket": "live",
+        }
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(snap),
+        task_detail_fixture="real_task_show_tp2604.toon",
+        open_hold_ids=["tp2604-infra-dev"],
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run_in_flight() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CardDetailModal)
+
+            for _ in range(30):
+                btn = app.screen.query_one("#btn-answer", Button)
+                if not btn.disabled:
+                    break
+                await pilot.pause(0.05)
+
+            # Only one Answer button exists (no separate #btn-release)
+            action_ids = [b.id for b in app.screen.query("#card-actions Button")]
+            assert "btn-release" not in action_ids
+            assert "btn-answer" in action_ids
+            assert "btn-defer" in action_ids
+            assert "btn-close" in action_ids
+
+            btn = app.screen.query_one("#btn-answer", Button)
+            assert str(btn.label) == "Answer & Resume Work [a]"
+
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen._mode == "release"
+            ta = app.screen.query_one("#decision-textarea", TextArea)
+            ta.load_text("Approved for dev rollout")
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await wait_for_board(app, pilot)
+
+    asyncio.run(_run_in_flight())
+
+    in_flight_calls = [
+        c
+        for c in stub_home.read_calls()
+        if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "answers"
+    ]
+    assert len(in_flight_calls) == 1
+    assert in_flight_calls[0]["stdin"] == "tp2604-infra-dev\tApproved for dev rollout\t\trelease\n"
+
+    # Case 2: open task with state/<id>.meta live worker record -> also releases
+    stub_home.clear_calls()
+    meta_file = stub_home.root / "state" / "call-design-1.meta"
+    meta_file.parent.mkdir(parents=True, exist_ok=True)
+    meta_file.write_text("worker=live\n", encoding="utf-8")
+    stub_home.configure(
+        snapshot_raw=None,
+        snapshot_fixture="active_fleet.json",
+        task_detail_fixture="sample_task_detail.toon",
+        open_hold_ids=["call-design-1"],
+    )
+
+    async def _run_meta_worker() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+            assert not app.screen.query_one("#btn-answer", Button).disabled
+            notice = app.screen.query_one("#card-notice", Static)
+            assert not notice.has_class("visible")
+            body_text = str(app.screen.query_one("#card-body", Static).render())
+            assert "State: open" in body_text
+            assert "Hold reason:" in body_text
+            assert "Captain hold set: 2026-12-19T10:00:00Z" in body_text
+            assert (
+                "Captain hold set: 2026-12-19T10:00:00Z\nCaptain hold origin: bearings-axi-design"
+            ) in body_text
+            assert 'Hold until: ""' not in body_text
+            assert "Blocked:" not in body_text
+            assert "Deps:" not in body_text
+            assert "Links: https://github.com/ddbaron/bearings-axi" in body_text
+            assert (
+                str(app.screen.query_one("#btn-answer", Button).label) == "Answer & Resume Work [a]"
+            )
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen._mode == "release"
+            app.screen.query_one("#decision-textarea", TextArea).load_text("Continue build")
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await wait_for_board(app, pilot)
+
+    asyncio.run(_run_meta_worker())
+    meta_calls = [
+        c
+        for c in stub_home.read_calls()
+        if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "answers"
+    ]
+    assert len(meta_calls) == 1
+    assert meta_calls[0]["stdin"] == "call-design-1\tContinue build\t\trelease\n"
+
+    # Case 3: decision-only task (no .meta, state=open) -> Answer & Close -> done mode
+    meta_file.unlink()
+    stub_home.clear_calls()
+
+    async def _run_decision_only() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            for _ in range(30):
+                if not app.screen.query_one("#btn-answer", Button).disabled:
+                    break
+                await pilot.pause(0.05)
+            assert not app.screen.query_one("#btn-answer", Button).disabled
+            notice = app.screen.query_one("#card-notice", Static)
+            assert not notice.has_class("visible")
+            body_text = str(app.screen.query_one("#card-body", Static).render())
+            assert "State: open" in body_text
+            assert "Hold reason:" in body_text
+            assert "Please pick Option A or Option B." in body_text
+            assert 'Hold until: ""' not in body_text
+            assert "Blocked:" not in body_text
+            assert "Deps:" not in body_text
+            assert "Links: https://github.com/ddbaron/bearings-axi" in body_text
+            assert str(app.screen.query_one("#btn-answer", Button).label) == "Answer & Close [a]"
+            await pilot.press("a")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, DecisionModal)
+            assert app.screen._mode == "answer"
+            app.screen.query_one("#decision-textarea", TextArea).load_text("Option A: Textual")
+            await pilot.click("#submit-decision")
+            await pilot.pause(0.2)
+            await wait_for_board(app, pilot)
+
+    asyncio.run(_run_decision_only())
+    close_calls = [
+        c
+        for c in stub_home.read_calls()
+        if c["script"] == "fm-captain-hold.sh" and c["argv"][0] == "answers"
+    ]
+    assert len(close_calls) == 1
+    assert close_calls[0]["stdin"] == "call-design-1\tOption A: Textual\t\tdone\n"

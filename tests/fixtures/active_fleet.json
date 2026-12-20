@@ -1,0 +1,138 @@
+{
+  "schema": "fm-bearings.v1",
+  "home": "test-home/firstmate",
+  "generated": "2026-12-20T14:04:22Z",
+  "prs": "omitted",
+  "contributions": {
+    "scope": "owned contributions per home",
+    "known": 10,
+    "checked": 10,
+    "counts": {"captain": 1, "fleet": 9, "maintainer": 0, "nobody": 0},
+    "complete": true,
+    "proven_clear": false,
+    "unmeasured_homes": 0,
+    "unreadable_records": 0,
+    "unmeasured": 0,
+    "stale_verdicts": 0,
+    "missing_verdicts": 0,
+    "captain_omitted": 0,
+    "captain": [
+      {
+        "id": "call-contrib-1",
+        "owner": "(main)",
+        "summary": "Review contribution escalation"
+      },
+      {
+        "id": "call-design-1",
+        "owner": "(main)",
+        "summary": "Duplicate of decisions_open should be deduplicated"
+      }
+    ]
+  },
+  "in_flight": [
+    {
+      "id": "bearings-axi-v1",
+      "kind": "ship",
+      "state": "working",
+      "repo": "/Users/example/src/bearings-axi",
+      "name": "Build bearings-axi v1 Kanban TUI",
+      "doing": "Implementing Textual board and CLI"
+    },
+    {
+      "id": "call-underway-1",
+      "kind": "ship",
+      "state": "working",
+      "repo": "alpha-service",
+      "name": "Alpha service migration",
+      "doing": "Waiting on captain decision"
+    },
+    {
+      "id": "done-awaiting-1",
+      "kind": "ship",
+      "state": "done",
+      "repo": "beta-cli",
+      "name": "Beta CLI release prep",
+      "doing": "PR checks green"
+    },
+    {
+      "id": "scout-perf-1",
+      "kind": "scout",
+      "state": "working",
+      "repo": "/Users/example/src/alpha-service",
+      "name": "Profile query latency",
+      "doing": "Running benchmarks"
+    }
+  ],
+  "secondmates": [],
+  "secondmate_reconcile": [],
+  "decisions_open": [
+    {
+      "id": "call-design-1",
+      "key": "call-design-1",
+      "verb": "captain-hold",
+      "summary": "Choose TUI framework: Option A (Textual) vs Option B (Bubble Tea)",
+      "question": "Choose TUI framework:\n- Option A: Python + Textual\n- Option B: Go + Bubble Tea",
+      "owner": "(main)"
+    },
+    {
+      "id": "call-underway-1",
+      "key": "call-underway-1",
+      "verb": "captain-hold",
+      "summary": "Approve schema migration rollback window",
+      "question": "Approve schema migration rollback window for alpha-service?",
+      "owner": "(main)"
+    }
+  ],
+  "landed": [
+    {
+      "id": "landed-1",
+      "what": "Add compact TOON output to beta-cli",
+      "artifact": "https://github.com/example/beta-cli/pull/42",
+      "owner": "(main)"
+    },
+    {
+      "id": "landed-2",
+      "what": "Fix local-only merge script",
+      "artifact": "local main",
+      "owner": "(main)"
+    }
+  ],
+  "gates": [
+    {
+      "id": "queued-1",
+      "title": "Add catalog entry",
+      "title_full": "Add bearings-axi v0.1.0 entry to AXI catalog",
+      "blocked_by": "-",
+      "reason": "queued",
+      "reason_full": "queued",
+      "owner": "(main)",
+      "filed": "2026-12-19"
+    },
+    {
+      "id": "queued-2",
+      "title": "Follow-up card-meta",
+      "title_full": "Add --fields card-meta to fm-bearings-snapshot.sh",
+      "blocked_by": "bearings-axi-v1",
+      "reason": "blocked by bearings-axi-v1",
+      "reason_full": "blocked by bearings-axi-v1",
+      "owner": "(main)",
+      "filed": "2026-12-18"
+    }
+  ],
+  "reports": [
+    {
+      "id": "call-design-1",
+      "path": "data/call-design-1/report.md"
+    }
+  ],
+  "recorded_prs": [
+    {
+      "id": "done-awaiting-1",
+      "url": "https://github.com/example/beta-cli/pull/55"
+    }
+  ],
+  "omitted": [
+    {"surface": "backlog item bodies", "reveal": "--fields bodies"},
+    {"surface": "live PR discovery + checks", "reveal": "--include-prs"}
+  ]
+}

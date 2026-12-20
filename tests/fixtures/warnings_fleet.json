@@ -1,0 +1,57 @@
+{
+  "schema": "fm-bearings.v1",
+  "home": "test-home/firstmate",
+  "generated": "2026-12-20T14:12:00Z",
+  "prs": "omitted",
+  "contributions": {
+    "known": 2,
+    "checked": 2,
+    "complete": true,
+    "proven_clear": true,
+    "captain": []
+  },
+  "in_flight": [],
+  "secondmates": [
+    {"id": "mate-b", "state": "unavailable", "source": "remote-ledger-cache", "freshness": "unavailable"}
+  ],
+  "secondmate_reconcile": [
+    {"id": "mate-b", "kind": "orphan", "ids": ["task-99"]}
+  ],
+  "decisions_open": [],
+  "landed": [],
+  "gates": [
+    {
+      "id": "(return-catchup)",
+      "title": "2 blocker(s) to clear before ordinary work",
+      "title_full": "2 blocker(s) to clear before ordinary work",
+      "blocked_by": "-",
+      "reason": "away-return catch-up",
+      "reason_full": "away-return catch-up",
+      "owner": "(main)",
+      "filed": null
+    },
+    {
+      "id": "(main-inventory)",
+      "title": "1 orphan in-flight row",
+      "title_full": "1 orphan in-flight row without state meta",
+      "blocked_by": "-",
+      "reason": "main inventory",
+      "reason_full": "main inventory",
+      "owner": "(main)",
+      "filed": null
+    },
+    {
+      "id": "queued-normal",
+      "title": "Ordinary queued item",
+      "title_full": "Ordinary queued item",
+      "blocked_by": "-",
+      "reason": "queued",
+      "reason_full": "queued",
+      "owner": "(main)",
+      "filed": "2026-12-20"
+    }
+  ],
+  "reports": [],
+  "recorded_prs": [],
+  "omitted": []
+}
