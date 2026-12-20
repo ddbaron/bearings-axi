@@ -197,6 +197,8 @@ class BearingsApp(App[int]):
 
     def trigger_refresh(self) -> None:
         """Single-flight refresh entry point; coalesces overlapping requests."""
+        if not self._is_app_live():
+            return
         if self._refresh_in_flight:
             self._refresh_pending = True
             return
@@ -278,6 +280,8 @@ class BearingsApp(App[int]):
         )
 
     def _render_board(self) -> None:
+        if not self._is_app_live():
+            return
         board = self._filtered_board()
         if board is None:
             self._update_status_bar()
