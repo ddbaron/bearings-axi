@@ -24,40 +24,110 @@ MAX_CONTEXT_CAPTAINS_CALL = 5
 MAX_CONTEXT_SUMMARY_CHARS = 120
 
 
-def _find_git_root(cwd: Path) -> Path | None:
-    """Return the nearest ancestor containing .git, or None."""
+def _read_gitdir_pointer(git_root: Path) -> Path | None:
     try:
-        current = cwd.resolve()
+        marker = git_root / ".git"
+        if not marker.is_file():
+            return None
+        raw = marker.read_text(encoding="utf-8", errors="replace").strip()
+    except (OSError, ValueError):
+        return None
+    if not raw.startswith("gitdir:"):
+        return None
+    raw_path = raw.split(":", 1)[1].strip()
+    if not raw_path:
+        return None
+    path = Path(raw_path)
+    if not path.is_absolute():
+        path = git_root / path
+    try:
+        return path.resolve()
     except (OSError, RuntimeError, ValueError):
         return None
-    for candidate in (current, *current.parents):
-        try:
-            if (candidate / ".git").exists():
-                return candidate
-        except OSError:
-            return None
-    return None
+
+
+def _common_git_dir(gitdir: Path) -> Path:
+    try:
+        commondir = gitdir / "commondir"
+        if commondir.is_file():
+            raw = commondir.read_text(encoding="utf-8", errors="replace").strip()
+            if raw:
+                path = Path(raw)
+                if not path.is_absolute():
+                    path = gitdir / path
+                return path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        pass
+    if gitdir.parent.name == "worktrees":
+        return gitdir.parent.parent
+    return gitdir
+
+
+def _git_remote_names(git_dir: Path) -> list[str]:
+    try:
+        config_text = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError):
+        return []
+    names: list[str] = []
+    for raw_line in config_text.splitlines():
+        line = raw_line.strip()
+        key, separator, value = line.partition("=")
+        if not separator or key.strip() != "url":
+            continue
+        url = value.strip().strip("\"'").rstrip("/")
+        if not url:
+            continue
+        tail = url.rsplit("/", 1)[-1]
+        if ":" in tail:
+            tail = tail.rsplit(":", 1)[-1]
+        if tail:
+            names.append(tail)
+    return names
+
+
+def _git_project_hints(git_root: Path) -> list[Path | str]:
+    try:
+        marker = git_root / ".git"
+        is_file = marker.is_file()
+        is_dir = marker.is_dir()
+    except (OSError, ValueError):
+        return []
+    if is_file:
+        gitdir = _read_gitdir_pointer(git_root)
+        if gitdir is None:
+            return []
+        common_dir = _common_git_dir(gitdir)
+        hints: list[Path | str] = []
+        if common_dir.name == ".git":
+            hints.append(common_dir.parent)
+        elif gitdir.name == ".git":
+            hints.append(gitdir.parent)
+        else:
+            hints.append(common_dir)
+        hints.extend(_git_remote_names(common_dir))
+        return hints
+    if is_dir:
+        return _git_remote_names(marker)
+    return []
 
 
 def _detect_cwd_project(cwd: Path | None, projects: tuple[ProjectEntry, ...]) -> str | None:
-    """Match cwd (or its enclosing git repository root) to a registered project."""
+    """Match the nearest registered ancestor, git worktree, or remote name."""
     if not projects:
         return None
     try:
         base = (cwd or Path.cwd()).resolve()
     except (OSError, RuntimeError, ValueError):
         return None
-    candidates: list[Path] = []
-    git_root = _find_git_root(base)
-    if git_root is not None:
-        candidates.append(git_root)
-    if base not in candidates:
-        candidates.append(base)
     registered = {project.name for project in projects}
-    for candidate in candidates:
+    for candidate in (base, *base.parents):
         matched = normalize_repo_to_project(str(candidate), projects)
         if matched is not None and matched in registered:
             return matched
+        for hint in _git_project_hints(candidate):
+            matched = normalize_repo_to_project(str(hint), projects)
+            if matched is not None and matched in registered:
+                return matched
     return None
 
 
