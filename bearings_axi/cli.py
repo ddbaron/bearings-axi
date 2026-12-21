@@ -20,9 +20,6 @@ from .commands import (
     cmd_tui,
 )
 from .contracts import (
-    DEFAULT_REFRESH_SECONDS,
-    DEFAULT_TIMEOUT_SECONDS,
-    MIN_REFRESH_SECONDS,
     PROG,
     CliError,
     ExitCode,
@@ -30,212 +27,43 @@ from .contracts import (
     usage_error,
 )
 from .output import error_document, write_document
+from .specs import COMMAND_SPECS
 
 _HELP_FLAGS = frozenset({"-h", "--help"})
 _VERSION_FLAGS = frozenset({"--version", "-v", "-V"})
 _ROOT_FLAGS = ("--help", "-h", "--version", "-v", "-V")
 
 _COMMAND_SPECS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    # command: (value_options, boolean_switches)
-    "tui": (
-        frozenset({"home", "fm-root", "project", "refresh", "timeout"}),
-        frozenset({"all-decisions"}),
-    ),
-    "board": (
-        frozenset({"home", "fm-root", "project", "column", "owner", "fields", "timeout"}),
-        frozenset({"all-decisions", "all-landed", "all-queued", "json"}),
-    ),
-    "show": (
-        frozenset({"home", "fm-root", "timeout"}),
-        frozenset({"full"}),
-    ),
-    "decide": (
-        frozenset({"home", "fm-root", "answer", "label", "timeout"}),
-        frozenset({"release"}),
-    ),
-    "defer": (
-        frozenset({"home", "fm-root", "until", "reason", "timeout"}),
-        frozenset(),
-    ),
-    "projects": (
-        frozenset({"home", "fm-root", "fields", "timeout"}),
-        frozenset(),
-    ),
-    "recurring": (
-        frozenset({"home", "fm-root", "fields"}),
-        frozenset(),
-    ),
-    "doctor": (
-        frozenset({"home", "fm-root", "timeout"}),
-        frozenset(),
-    ),
-    "setup": (
-        frozenset(),
-        frozenset({"project", "user", "status", "uninstall", "dry-run"}),
-    ),
-    "context": (
-        frozenset({"home", "fm-root", "timeout"}),
-        frozenset(),
-    ),
+    name: (spec.value_options, spec.switches) for name, spec in COMMAND_SPECS.items()
 }
-
-_USAGE: dict[str, str] = {
-    "tui": (
-        f"{PROG} tui [--home PATH] [--fm-root PATH] [--project NAME] "
-        f"[--refresh SECONDS] [--timeout SECONDS] [--all-decisions]"
-    ),
-    "board": (
-        f"{PROG} board [--home PATH] [--fm-root PATH] [--project NAME] "
-        f"[--column COL] [--owner HOME] [--fields LIST] [--all-decisions] "
-        f"[--all-landed] [--all-queued] [--timeout SECONDS] [--json]"
-    ),
-    "show": f"{PROG} show <task-id> [--full] [--home PATH] [--fm-root PATH] [--timeout SECONDS]",
-    "decide": (
-        f"{PROG} decide <task-id> --answer TEXT [--label TEXT] [--release] "
-        f"[--home PATH] [--fm-root PATH] [--timeout SECONDS]"
-    ),
-    "defer": (
-        f"{PROG} defer <task-id> --until YYYY-MM-DD [--reason TEXT] "
-        f"[--home PATH] [--fm-root PATH] [--timeout SECONDS]"
-    ),
-    "projects": (
-        f"{PROG} projects [--home PATH] [--fm-root PATH] [--fields LIST] [--timeout SECONDS]"
-    ),
-    "recurring": f"{PROG} recurring [--home PATH] [--fm-root PATH] [--fields LIST]",
-    "doctor": f"{PROG} doctor [--home PATH] [--fm-root PATH] [--timeout SECONDS]",
-    "setup": f"{PROG} setup hooks [--project | --user] [--status | --uninstall] [--dry-run]",
-    "context": f"{PROG} context [--home PATH] [--fm-root PATH] [--timeout SECONDS]",
+_USAGE: dict[str, str] = {name: spec.usage for name, spec in COMMAND_SPECS.items()}
+_SUBCOMMAND_HELP: dict[str, str] = {
+    name: spec.format_help() for name, spec in COMMAND_SPECS.items()
 }
 
 _TOP_HELP = f"""{PROG} - Terminal Kanban TUI and AXI CLI for Firstmate
 
 Usage:
   {PROG}                        Open TUI on TTY, or print TOON board when piped
-  {PROG} tui [options]          Always open the interactive Kanban TUI
-  {PROG} board [options]        Print compact TOON (or --json) Kanban board
-  {PROG} show <task-id> [--full] Show full task detail in TOON
+  {PROG} tui [options]          {COMMAND_SPECS["tui"].summary}
+  {PROG} board [options]        {COMMAND_SPECS["board"].summary}
+  {PROG} show <task-id> [--full] {COMMAND_SPECS["show"].summary}
   {PROG} decide <task-id> --answer TEXT [--label TEXT] [--release]
   {PROG} defer <task-id> --until YYYY-MM-DD [--reason TEXT]
-  {PROG} projects [options]     List registered projects from data/projects.md
-  {PROG} recurring [options]    List recurring jobs from data/recurring.toml
-  {PROG} doctor [options]       Check Firstmate home, scripts, and snapshot health
-  {PROG} setup hooks [options]  Opt in to session-start context hooks/plugins
-  {PROG} context [options]      Print compact session-start Firstmate context
+  {PROG} projects [options]     {COMMAND_SPECS["projects"].summary}
+  {PROG} recurring [options]    {COMMAND_SPECS["recurring"].summary}
+  {PROG} doctor [options]       {COMMAND_SPECS["doctor"].summary}
+  {PROG} setup hooks [options]  {COMMAND_SPECS["setup"].summary}
+  {PROG} context [options]      {COMMAND_SPECS["context"].summary}
   {PROG} --version | -v | -V    Print version
 
 Run '{PROG} <command> --help' for command-specific options and examples.
 """
 
-_SUBCOMMAND_HELP: dict[str, str] = {
-    "tui": (
-        f"Usage: {_USAGE['tui']}\n\n"
-        f"Launch the interactive Kanban TUI (exits 2 when not attached to a TTY).\n"
-        f"Auto-refresh defaults to {DEFAULT_REFRESH_SECONDS}s "
-        f"(minimum {MIN_REFRESH_SECONDS}s, or 0 to disable). "
-        f"Default timeout is {int(DEFAULT_TIMEOUT_SECONDS)}s.\n\n"
-        f"Examples:\n"
-        f"  {PROG} tui\n"
-        f"  {PROG} tui --project bearings-axi --refresh 60\n"
-        f"  {PROG} tui --home /path/to/firstmate --refresh 0\n"
-    ),
-    "board": (
-        f"Usage: {_USAGE['board']}\n\n"
-        f"Print the compact TOON (or --json) Kanban board without opening a TUI.\n"
-        f"Columns: captains_call, underway, charted_next, landed. "
-        f"Default timeout is {int(DEFAULT_TIMEOUT_SECONDS)}s.\n"
-        f"Use --fields to select explicit card fields (comma-separated).\n\n"
-        f"Examples:\n"
-        f"  {PROG} board\n"
-        f"  {PROG} board --project bearings-axi --column captains_call\n"
-        f"  {PROG} board --fields id,owner,state,title --all-decisions\n"
-    ),
-    "show": (
-        f"Usage: {_USAGE['show']}\n\n"
-        f"Display task details via fm-tasks-axi.sh show <id> --full.\n"
-        f"Body is truncated at 1500 chars unless --full is passed. "
-        f"Default timeout is {int(DEFAULT_TIMEOUT_SECONDS)}s.\n\n"
-        f"Examples:\n"
-        f"  {PROG} show call-design-1\n"
-        f"  {PROG} show call-design-1 --full\n"
-        f"  {PROG} show call-design-1 --home /path/to/firstmate\n"
-    ),
-    "decide": (
-        f"Usage: {_USAGE['decide']}\n\n"
-        f"Record a captain decision through fm-captain-hold.sh.\n"
-        f"Pass --release to release a live/in_flight task; otherwise records a close.\n"
-        f"Already-answered tasks return status skipped with exit 0 (idempotent).\n\n"
-        f"Examples:\n"
-        f'  {PROG} decide call-design-1 --answer "Option A: Python + Textual"\n'
-        f'  {PROG} decide call-underway-1 --answer "Proceed with migration" --release\n'
-        f'  {PROG} decide call-design-1 --answer "Use TOON" --label "Option A"\n'
-    ),
-    "defer": (
-        f"Usage: {_USAGE['defer']}\n\n"
-        f"Defer a captain-held task via fm-captain-hold.sh hold --until.\n"
-        f"If --reason is omitted, preserves the existing hold reason or task title.\n\n"
-        f"Examples:\n"
-        f"  {PROG} defer call-design-1 --until 2026-12-31\n"
-        f'  {PROG} defer call-design-1 --until 2026-12-31 --reason "Revisit after launch"\n'
-        f"  {PROG} defer call-design-1 --until 2026-12-31 --home /path/to/firstmate\n"
-    ),
-    "projects": (
-        f"Usage: {_USAGE['projects']}\n\n"
-        f"List registered projects from data/projects.md ordered by Kanban urgency.\n"
-        f"Default fields: name,status,latest_activity,mode.\n"
-        f"Use --fields to request additional fields (yolo,forge,pr,branch,description).\n\n"
-        f"Examples:\n"
-        f"  {PROG} projects\n"
-        f"  {PROG} projects --fields name,status,mode,yolo,forge,pr,branch\n"
-        f"  {PROG} projects --home /path/to/firstmate\n"
-    ),
-    "recurring": (
-        f"Usage: {_USAGE['recurring']}\n\n"
-        f"List recurring jobs from data/recurring.toml (strictly read-only).\n"
-        f"Default fields: id,name,schedule,last_activity.\n"
-        f"Use --fields to request additional fields (runner,project,source,notes,report).\n\n"
-        f"Examples:\n"
-        f"  {PROG} recurring\n"
-        f"  {PROG} recurring --fields id,name,schedule,runner,project,last_activity\n"
-        f"  {PROG} recurring --home /path/to/firstmate\n"
-    ),
-    "doctor": (
-        f"Usage: {_USAGE['doctor']}\n\n"
-        f"Check FM_HOME, Firstmate scripts, jq, tasks-axi, snapshot health, and bindings.\n"
-        f"Always emits problem_count (including 0). "
-        f"Default timeout is {int(DEFAULT_TIMEOUT_SECONDS)}s.\n\n"
-        f"Examples:\n"
-        f"  {PROG} doctor\n"
-        f"  {PROG} doctor --home /path/to/firstmate\n"
-        f"  {PROG} doctor --home /path/to/firstmate --timeout 15\n"
-    ),
-    "setup": (
-        f"Usage: {_USAGE['setup']}\n\n"
-        f"Opt in to SessionStart ambient context for Claude Code, Codex, and OpenCode.\n"
-        f"Defaults to --project scope (current directory). Use --user for user-level config.\n"
-        f"Idempotent: rerun to repair a moved executable path; "
-        f"--dry-run previews without writing.\n\n"
-        f"Examples:\n"
-        f"  {PROG} setup hooks --dry-run\n"
-        f"  {PROG} setup hooks\n"
-        f"  {PROG} setup hooks --user --status\n"
-    ),
-    "context": (
-        f"Usage: {_USAGE['context']}\n\n"
-        f"Emit a compact, bounded, read-only Firstmate summary for session start (always exit 0).\n"
-        f"Default timeout is 5s.\n\n"
-        f"Examples:\n"
-        f"  {PROG} context\n"
-        f"  {PROG} context --home /path/to/firstmate\n"
-        f"  {PROG} context --timeout 3\n"
-    ),
-}
-
 
 def valid_flags_for(name: str) -> tuple[str, ...]:
     """Return sorted CLI flag names (with leading --) accepted by a subcommand."""
-    value_opts, switches = _COMMAND_SPECS[name]
-    flags = sorted(f"--{flag}" for flag in (value_opts | switches))
-    return tuple(flags)
+    return COMMAND_SPECS[name].valid_flags
 
 
 def _flag_help_lines(name: str) -> list[str]:
@@ -248,7 +76,8 @@ def _flag_help_lines(name: str) -> list[str]:
 
 def parse_subcommand_args(name: str, args: Sequence[str]) -> ParsedCommand:
     """Strictly parse options, switches, and positionals for one subcommand."""
-    value_opts, switches = _COMMAND_SPECS[name]
+    spec = COMMAND_SPECS[name]
+    value_opts, switches = spec.value_options, spec.switches
     positionals: list[str] = []
     parsed_opts: dict[str, str] = {}
     parsed_switches: set[str] = set()
@@ -377,15 +206,15 @@ def main(
                 f"Unknown flag: {first}",
                 [
                     f"Valid flags: {', '.join(_ROOT_FLAGS)}",
-                    f"Commands: {', '.join(_COMMAND_SPECS)}",
+                    f"Commands: {', '.join(COMMAND_SPECS)}",
                 ],
             )
 
-        if first not in _COMMAND_SPECS:
+        if first not in COMMAND_SPECS:
             raise usage_error(
                 f"Unknown command: {first!r}",
                 [
-                    f"Valid commands: {', '.join(_COMMAND_SPECS)}",
+                    f"Valid commands: {', '.join(COMMAND_SPECS)}",
                     f"{PROG} --help",
                 ],
             )

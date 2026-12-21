@@ -21,13 +21,13 @@ Terminal Kanban TUI and AXI-compliant CLI for visualizing [Firstmate](https://gi
 Install with `uv` or `pipx` (Python 3.11+ required). Stable releases are published to [PyPI](https://pypi.org/project/bearings-axi/):
 
 ```sh
-uv tool install bearings-axi
+uv tool install bearings-axi==0.1.1
 ```
 
 or with `pipx`:
 
 ```sh
-pipx install bearings-axi
+pipx install bearings-axi==0.1.1
 ```
 
 Or install the pinned `v0.1.1` release directly from GitHub:
@@ -71,7 +71,9 @@ bearings-axi setup hooks --uninstall
 
 The opt-in installer registers only the `bearings-axi` integration: a `SessionStart` hook in Claude Code's `.claude/settings.json`, a `SessionStart` hook in Codex's `.codex/hooks.json`, and a managed plugin at OpenCode's `.opencode/plugins/bearings-axi.js`. With `--user`, the same files live under `~/.claude`, `~/.codex`, and OpenCode's config directory (`OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`). `CLAUDE_CONFIG_DIR` and `CODEX_HOME` override the Claude Code and Codex locations. Run `bearings-axi setup hooks` again to repair a moved executable or stale plugin; an unchanged install is a no-op (`changed: false`).
 
-`bearings-axi context` is the bounded, read-only command executed at session start. It emits a compact TOON summary of Firstmate readiness, column counts, and open Captain's Call items, exiting `0` even if `FM_HOME` is unset or unreachable.
+`bearings-axi context` is the bounded, directory-aware, read-only command executed at session start. When run inside a registered project repository, it scopes the summary to that project (while keeping fleet counts visible), caps Captain's Call rows and summary text length, and uses a 3s snapshot timeout strictly under the 5s hook/plugin budget, exiting `0` even if `FM_HOME` is unset or unreachable.
+
+**Codex note:** Codex only executes project/user hooks when hooks are enabled in Codex configuration (`[features] hooks = true`) and workspace hooks are reviewed and trusted via `/hooks`. `bearings-axi setup hooks` only manages its own entry in `.codex/hooks.json` and never modifies Codex feature flags or trust settings.
 
 ### 2. On-demand Agent Skill (lower per-session overhead)
 

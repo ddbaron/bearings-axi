@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import json
+import stat
 from pathlib import Path
 
 import pytest
 import toon_format
 
 from bearings_axi.cli import main as cli_main
+from bearings_axi.contracts import DEFAULT_CONTEXT_TIMEOUT, CliError
+from bearings_axi.hooks import (
+    HOOK_OUTER_TIMEOUT_SECONDS,
+    MAX_CONTEXT_CAPTAINS_CALL,
+    MAX_CONTEXT_SUMMARY_CHARS,
+    _read_snapshot,
+    _write_text,
+    context_document,
+)
 
 from .conftest import StubHome
 
@@ -20,7 +30,7 @@ def test_setup_hooks_project_lifecycle(
 ) -> None:
     monkeypatch.chdir(tmp_path)
 
-    # Pre-seed an unrelated Claude Code hook to verify preservation
+    # Pre-seed an unrelated Claude Code hook with mode 0644 to verify mode & entry preservation
     claude_settings = tmp_path / ".claude" / "settings.json"
     claude_settings.parent.mkdir(parents=True)
     claude_settings.write_text(
@@ -38,6 +48,7 @@ def test_setup_hooks_project_lifecycle(
         ),
         encoding="utf-8",
     )
+    claude_settings.chmod(0o644)
 
     # 1. Dry-run does not write files
     rc_dry = cli_main(["setup", "hooks", "--dry-run"])
@@ -59,6 +70,7 @@ def test_setup_hooks_project_lifecycle(
     assert dec_inst["opencode"] == "installed"
 
     claude_doc = json.loads(claude_settings.read_text(encoding="utf-8"))
+    assert stat.S_IMODE(claude_settings.stat().st_mode) == 0o644
     assert len(claude_doc["hooks"]["SessionStart"]) == 2
     assert claude_doc["hooks"]["SessionStart"][0]["hooks"][0]["command"] == "echo other"
     assert (
@@ -101,6 +113,7 @@ def test_setup_hooks_project_lifecycle(
     assert dec_un["codex"] == "missing"
     assert dec_un["opencode"] == "missing"
     claude_after = json.loads(claude_settings.read_text(encoding="utf-8"))
+    assert stat.S_IMODE(claude_settings.stat().st_mode) == 0o644
     assert len(claude_after["hooks"]["SessionStart"]) == 1
     assert claude_after["hooks"]["SessionStart"][0]["hooks"][0]["command"] == "echo other"
     assert not (tmp_path / ".opencode" / "plugins" / "bearings-axi.js").exists()
@@ -163,12 +176,33 @@ def test_setup_hooks_rejects_conflicting_flags_and_project_symlinks(
     assert any("symbolic link" in err["error"] for err in dec_sym["errors"])
 
 
-def test_context_command_unconfigured_and_configured(
+def test_setup_hooks_detects_intervening_edit(tmp_path: Path) -> None:
+    target = tmp_path / ".claude" / "settings.json"
+    target.parent.mkdir(parents=True)
+    target.write_text('{"hooks": {}}\n', encoding="utf-8")
+    target.chmod(0o644)
+
+    snap = _read_snapshot(target)
+    # Simulate a concurrent edit between plan and replace
+    concurrent = '{"hooks": {"SessionStart": [{"matcher": "startup", "hooks": []}]}}\n'
+    target.write_text(concurrent, encoding="utf-8")
+
+    with pytest.raises(CliError) as exc:
+        _write_text(target, '{"hooks": {"SessionStart": []}}\n', expected=snap)
+    assert "changed while planning update" in exc.value.message
+    assert target.read_text(encoding="utf-8") == concurrent
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
+
+
+def test_context_command_unconfigured_fleet_and_project_scoped(
     stub_home: StubHome,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv("FM_HOME", raising=False)
+    monkeypatch.chdir(tmp_path)
+
     rc_un = cli_main(["context"])
     assert rc_un == 0
     dec_un = toon_format.decode(capsys.readouterr().out)
@@ -176,11 +210,70 @@ def test_context_command_unconfigured_and_configured(
     assert dec_un["configured"] is False
     assert dec_un["ready"] is False
 
-    rc_ok = cli_main(["context", "--home", str(stub_home.root)])
-    assert rc_ok == 0
-    dec_ok = toon_format.decode(capsys.readouterr().out)
-    assert dec_ok["tool"] == "bearings-axi"
-    assert dec_ok["configured"] is True
-    assert dec_ok["ready"] is True
-    assert dec_ok["counts"]["underway"] == 4
-    assert isinstance(dec_ok["help"], list)
+    # Unmatched cwd -> fleet scope
+    rc_fleet = cli_main(["context", "--home", str(stub_home.root)])
+    assert rc_fleet == 0
+    dec_fleet = toon_format.decode(capsys.readouterr().out)
+    assert dec_fleet["tool"] == "bearings-axi"
+    assert dec_fleet["configured"] is True
+    assert dec_fleet["ready"] is True
+    assert dec_fleet["scope"] == "fleet"
+    assert dec_fleet["counts"]["underway"] == 4
+    assert isinstance(dec_fleet["help"], list)
+
+    # Matched registered project directory -> project scope with fleet counts
+    proj_dir = tmp_path / "bearings-axi"
+    proj_dir.mkdir()
+    monkeypatch.chdir(proj_dir)
+    rc_proj = cli_main(["context", "--home", str(stub_home.root)])
+    assert rc_proj == 0
+    dec_proj = toon_format.decode(capsys.readouterr().out)
+    assert dec_proj["scope"] == "project"
+    assert dec_proj["project"] == "bearings-axi"
+    assert dec_proj["counts"]["underway"] == 1
+    assert dec_proj["fleet_counts"]["underway"] == 4
+    assert any("--project bearings-axi" in line for line in dec_proj["help"])
+
+
+def test_context_bounds_rows_summary_and_timeout(
+    stub_home: StubHome,
+    tmp_path: Path,
+) -> None:
+    assert DEFAULT_CONTEXT_TIMEOUT < HOOK_OUTER_TIMEOUT_SECONDS
+    many_calls = [
+        {
+            "id": f"call-{idx}",
+            "key": f"call-{idx}",
+            "verb": "captain-hold",
+            "summary": f"Decision {idx}: " + ("long text " * 30),
+            "owner": "(main)",
+        }
+        for idx in range(20)
+    ]
+    stub_home.configure(
+        snapshot_raw=json.dumps(
+            {
+                "schema": "fm-bearings.v1",
+                "home": "test-home/firstmate",
+                "generated": "2026-12-20T14:04:22Z",
+                "prs": "omitted",
+                "contributions": {"known": 0, "checked": 0, "complete": True, "captain": []},
+                "in_flight": [],
+                "secondmates": [],
+                "secondmate_reconcile": [],
+                "decisions_open": many_calls,
+                "landed": [],
+                "gates": [],
+                "reports": [],
+                "recorded_prs": [],
+                "omitted": [],
+            }
+        )
+    )
+    doc = context_document({}, home_opt=str(stub_home.root), cwd=tmp_path)
+    assert doc["ready"] is True
+    calls = doc["captains_call"]
+    assert isinstance(calls, list)
+    assert len(calls) == MAX_CONTEXT_CAPTAINS_CALL
+    assert doc["captains_call_omitted"] == 20 - MAX_CONTEXT_CAPTAINS_CALL
+    assert all(len(row["summary"]) <= MAX_CONTEXT_SUMMARY_CHARS for row in calls)

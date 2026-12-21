@@ -168,14 +168,30 @@ def test_reserved_reconcile_and_away_refusal_and_errors(stub_home: StubHome) -> 
     assert exc_away.value.exit_code == ExitCode.FAILURE
     assert "away posture active" in exc_away.value.message
 
-    # Idempotent skipped: result returns exit-0 no-op instead of failing
-    stub_home.configure(
-        hold_rc=0,
-        hold_stdout="skipped: call-design-1 (already answered)",
-    )
-    skipped_res = submit_answer(config, "call-design-1", answer="Option A: Textual", release=False)
-    assert skipped_res.status == "skipped"
-    assert "already answered" in skipped_res.message
+    # Verified idempotent skipped: results return exit-0 no-op (both rc=0 and rc=1)
+    for rc_val, msg in (
+        (0, "skipped: call-design-1 (already answered)"),
+        (1, "skipped: call-design-1 (already closed)"),
+        (1, "skipped: call-design-1 (not held for the captain)"),
+    ):
+        stub_home.configure(hold_rc=rc_val, hold_stdout=msg)
+        skipped_res = submit_answer(
+            config, "call-design-1", answer="Option A: Textual", release=False
+        )
+        assert skipped_res.status == "skipped"
+        assert skipped_res.message == msg
+
+    # Unverified skipped: with nonzero exit (write failure / absent / missing option words) fails
+    for fail_msg in (
+        "skipped: call-design-1 (tasks-axi failed to write backlog)",
+        "skipped: call-design-1 (no captain-held task with that id)",
+        "skipped: call-design-1 (option A requires its displayed meaning)",
+    ):
+        stub_home.configure(hold_rc=1, hold_stdout=fail_msg)
+        with pytest.raises(CliError) as exc_skip_fail:
+            submit_answer(config, "call-design-1", answer="Option A: Textual", release=False)
+        assert exc_skip_fail.value.exit_code == ExitCode.FAILURE
+        assert fail_msg in exc_skip_fail.value.message
 
     # Malformed JSON from snapshot
     stub_home.configure(snapshot_rc=0, snapshot_raw="{truncated")

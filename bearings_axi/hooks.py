@@ -6,18 +6,23 @@ import json
 import os
 import shlex
 import shutil
+import stat
 import sys
 import tempfile
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
-from .board import build_board
+from .board import build_board, filter_board, is_local_actionable_card, normalize_repo_to_project
 from .contracts import (
     COLUMN_CAPTAINS_CALL,
+    DEFAULT_CONTEXT_TIMEOUT,
     PROG,
     CliError,
     ExitCode,
+    HomeNotConfiguredError,
     ParsedCommand,
+    ProjectEntry,
     failure,
     usage_error,
 )
@@ -28,7 +33,10 @@ _MARKER = "# bearings-axi:session-start"
 _PLUGIN_FILE = "bearings-axi.js"
 _PLUGIN_MARKER = "// bearings-axi:managed-plugin"
 _MATCHER = "startup|resume"
-DEFAULT_CONTEXT_TIMEOUT = 5.0
+
+HOOK_OUTER_TIMEOUT_SECONDS = 5
+MAX_CONTEXT_CAPTAINS_CALL = 5
+MAX_CONTEXT_SUMMARY_CHARS = 120
 
 _OPENCODE_PLUGIN = """\
 // bearings-axi:managed-plugin
@@ -71,6 +79,15 @@ export default {
 """
 
 
+@dataclass(frozen=True)
+class _FileSnapshot:
+    """Snapshot of a hook target captured before planning an edit."""
+
+    exists: bool
+    mode: int | None = None
+    content: str | None = None
+
+
 def display_path(path: Path) -> str:
     """Format a path with the user's home directory collapsed to ~."""
     try:
@@ -90,27 +107,76 @@ def executable_path() -> str:
     return display_path(Path(os.path.abspath(sys.argv[0])))
 
 
+def _find_git_root(cwd: Path) -> Path | None:
+    """Return the nearest ancestor containing .git, or None."""
+    try:
+        current = cwd.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    for candidate in (current, *current.parents):
+        try:
+            if (candidate / ".git").exists():
+                return candidate
+        except OSError:
+            return None
+    return None
+
+
+def _detect_cwd_project(cwd: Path | None, projects: tuple[ProjectEntry, ...]) -> str | None:
+    """Match cwd (or its enclosing git repository root) to a registered project."""
+    if not projects:
+        return None
+    try:
+        base = (cwd or Path.cwd()).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    candidates: list[Path] = []
+    git_root = _find_git_root(base)
+    if git_root is not None:
+        candidates.append(git_root)
+    if base not in candidates:
+        candidates.append(base)
+    registered = {project.name for project in projects}
+    for candidate in candidates:
+        matched = normalize_repo_to_project(str(candidate), projects)
+        if matched is not None and matched in registered:
+            return matched
+    return None
+
+
+def _truncate_text(text: str, limit: int = MAX_CONTEXT_SUMMARY_CHARS) -> str:
+    clean = " ".join(text.split())
+    if len(clean) <= limit:
+        return clean
+    return clean[: max(1, limit - 1)].rstrip() + "…"
+
+
 def context_document(
     environ: Mapping[str, str],
     *,
     home_opt: str | None = None,
     fm_root_opt: str | None = None,
     timeout: float = DEFAULT_CONTEXT_TIMEOUT,
+    cwd: Path | None = None,
 ) -> dict[str, object]:
-    """Emit a compact, read-only Firstmate session-start summary (always exit 0)."""
+    """Emit a compact, directory-aware, bounded, read-only Firstmate summary (always exit 0)."""
     try:
         config = resolve_home(home_opt, fm_root_opt, env=environ)
+    except HomeNotConfiguredError as exc:
+        return {
+            "tool": PROG,
+            "configured": False,
+            "ready": False,
+            "status": exc.message,
+            "help": list(exc.help_lines),
+        }
     except CliError as exc:
         return {
             "tool": PROG,
             "configured": False,
             "ready": False,
             "status": exc.message,
-            "help": [
-                "export FM_HOME=/path/to/firstmate",
-                f"{PROG} board --home /path/to/firstmate",
-                f"{PROG} doctor --home /path/to/firstmate",
-            ],
+            "help": list(exc.help_lines),
         }
 
     scope_flags = _scope_flag_suffix(home_opt, fm_root_opt)
@@ -127,30 +193,56 @@ def context_document(
         }
 
     projects = load_projects(config.data_dir)
-    board = build_board(snapshot, projects)
+    fleet_board = build_board(snapshot, projects)
+    matched_project = _detect_cwd_project(cwd, projects)
+    active_board = (
+        filter_board(fleet_board, project=matched_project)
+        if matched_project is not None
+        else fleet_board
+    )
+
+    all_calls = active_board.columns[COLUMN_CAPTAINS_CALL]
+    shown_calls = all_calls[:MAX_CONTEXT_CAPTAINS_CALL]
     captains_rows = [
-        {"id": c.id, "owner": c.owner, "summary": c.summary}
-        for c in board.columns[COLUMN_CAPTAINS_CALL]
+        {"id": c.id, "owner": c.owner, "summary": _truncate_text(c.summary)} for c in shown_calls
     ]
+
     doc: dict[str, object] = {
         "tool": PROG,
         "configured": True,
         "ready": True,
-        "home": board.home,
-        "counts": dict(board.counts),
+        "home": active_board.home,
+        "scope": "project" if matched_project is not None else "fleet",
     }
+    if matched_project is not None:
+        doc["project"] = matched_project
+    doc["counts"] = dict(active_board.counts)
+    if matched_project is not None:
+        doc["fleet_counts"] = dict(fleet_board.counts)
     if captains_rows:
         doc["captains_call"] = captains_rows
-        doc["help"] = [
-            f"{PROG} show <task-id> --full{scope_flags}",
-            f'{PROG} decide <task-id> --answer "<decision>"{scope_flags}',
-            f"{PROG} board{scope_flags}",
-        ]
-    else:
-        doc["help"] = [
-            f"{PROG} board{scope_flags}",
-            f"{PROG} projects{scope_flags}",
-        ]
+    omitted_calls = len(all_calls) - len(shown_calls)
+    if omitted_calls > 0:
+        doc["captains_call_omitted"] = omitted_calls
+
+    project_flag = f" --project {shlex.quote(matched_project)}" if matched_project else ""
+    actionable_calls = [c for c in shown_calls if is_local_actionable_card(c)]
+    has_live_call = any(c.also_underway for c in actionable_calls)
+    has_close_call = any(not c.also_underway for c in actionable_calls)
+
+    help_lines: list[str] = []
+    if actionable_calls:
+        help_lines.append(f"{PROG} show <task-id> --full{scope_flags}")
+        if has_close_call:
+            help_lines.append(f'{PROG} decide <task-id> --answer "<decision>"{scope_flags}')
+        if has_live_call:
+            help_lines.append(
+                f'{PROG} decide <task-id> --answer "<decision>" --release{scope_flags}'
+            )
+    help_lines.append(f"{PROG} board{scope_flags}{project_flag}")
+    if not actionable_calls:
+        help_lines.append(f"{PROG} projects{scope_flags}")
+    doc["help"] = list(dict.fromkeys(help_lines))
     return doc
 
 
@@ -188,21 +280,47 @@ def _managed(handler: object) -> bool:
     )
 
 
-def _read_hooks(path: Path) -> dict:
+def _read_snapshot(path: Path) -> _FileSnapshot:
+    """Read a regular file and its mode atomically via one file descriptor."""
     try:
-        if path.exists() and not path.is_file():
-            raise ValueError
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        fd = os.open(path, os.O_RDONLY)
     except FileNotFoundError:
-        return {}
-    if not isinstance(doc, dict):
-        raise ValueError
-    return doc
-
-
-def _plan_hooks(path: Path, desired: dict, action: str) -> tuple[dict, str, bool]:
+        return _FileSnapshot(exists=False)
     try:
-        doc = _read_hooks(path)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"Not a regular file: {path}")
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            fd = -1
+            content = handle.read()
+        return _FileSnapshot(exists=True, mode=stat.S_IMODE(st.st_mode), content=content)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _verify_unchanged(path: Path, expected: _FileSnapshot) -> None:
+    """Refuse to overwrite or remove a file that changed since it was planned."""
+    try:
+        current = _read_snapshot(path)
+    except (OSError, UnicodeError, ValueError):
+        raise failure(
+            f"Target file changed while planning update: {display_path(path)}.",
+            f"Rerun {PROG} setup hooks to merge safely.",
+        ) from None
+    if current.exists != expected.exists or current.content != expected.content:
+        raise failure(
+            f"Target file changed while planning update: {display_path(path)}.",
+            f"Rerun {PROG} setup hooks to merge safely.",
+        )
+
+
+def _plan_hooks(path: Path, desired: dict, action: str) -> tuple[dict, str, bool, _FileSnapshot]:
+    try:
+        snap = _read_snapshot(path)
+        doc = {} if not snap.exists else json.loads(snap.content or "")
+        if not isinstance(doc, dict):
+            raise ValueError
         hooks = doc.get("hooks", {})
         if not isinstance(hooks, dict):
             raise ValueError
@@ -235,7 +353,7 @@ def _plan_hooks(path: Path, desired: dict, action: str) -> tuple[dict, str, bool
 
     state = "missing" if not managed else "installed" if managed == [desired] else "stale"
     if action == "status" or (action == "uninstall" and not managed):
-        return doc, state, False
+        return doc, state, False, snap
 
     if action == "install":
         others.insert(len(others) if insert_at is None else insert_at, desired)
@@ -246,20 +364,21 @@ def _plan_hooks(path: Path, desired: dict, action: str) -> tuple[dict, str, bool
         else:
             hooks.pop("SessionStart", None)
         doc["hooks"] = hooks
-    return doc, "installed" if action == "install" else "missing", changed
+    return doc, "installed" if action == "install" else "missing", changed, snap
 
 
-def _plan_plugin(path: Path, source: str, action: str) -> tuple[str | None, str, bool]:
+def _plan_plugin(
+    path: Path, source: str, action: str
+) -> tuple[str | None, str, bool, _FileSnapshot]:
     try:
-        current = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        current = None
+        snap = _read_snapshot(path)
     except (OSError, UnicodeError, ValueError):
         raise failure(
             f"Cannot read a valid OpenCode plugin at {display_path(path)}.",
             f"Repair or remove the file and rerun {PROG} setup hooks.",
         ) from None
 
+    current = snap.content if snap.exists else None
     owned = current is not None and current.splitlines()[:1] == [_PLUGIN_MARKER]
     if current is None:
         state = "missing"
@@ -271,20 +390,21 @@ def _plan_plugin(path: Path, source: str, action: str) -> tuple[str | None, str,
         state = "stale"
 
     if action == "status":
-        return None, state, False
+        return None, state, False, snap
     if action == "install":
         if state == "conflict":
             raise failure(
                 f"Refusing to overwrite the unmanaged file at {display_path(path)}.",
                 f"Move or remove the file and rerun {PROG} setup hooks.",
             )
-        return source, "installed", state in ("missing", "stale")
+        return source, "installed", state in ("missing", "stale"), snap
     if state == "conflict":
-        return None, "conflict", False
-    return None, "missing", state in ("installed", "stale")
+        return None, "conflict", False, snap
+    return None, "missing", state in ("installed", "stale"), snap
 
 
-def _write_text(path: Path, text: str) -> None:
+def _write_text(path: Path, text: str, *, expected: _FileSnapshot) -> None:
+    _verify_unchanged(path, expected)
     temp_path = None
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -293,7 +413,12 @@ def _write_text(path: Path, text: str) -> None:
         ) as temp_file:
             temp_path = Path(temp_file.name)
             temp_file.write(text)
+        if expected.exists and expected.mode is not None:
+            os.chmod(temp_path, expected.mode)
+        _verify_unchanged(path, expected)
         os.replace(temp_path, path)
+    except CliError:
+        raise
     except OSError:
         raise failure(
             f"Could not write {display_path(path)}.",
@@ -304,14 +429,15 @@ def _write_text(path: Path, text: str) -> None:
             temp_path.unlink(missing_ok=True)
 
 
-def _write_hooks(path: Path, doc: dict) -> None:
-    _write_text(path, json.dumps(doc, indent=2, ensure_ascii=True) + "\n")
+def _write_hooks(path: Path, doc: dict, *, expected: _FileSnapshot) -> None:
+    _write_text(path, json.dumps(doc, indent=2, ensure_ascii=True) + "\n", expected=expected)
 
 
-def _write_plugin(path: Path, source: str | None) -> None:
+def _write_plugin(path: Path, source: str | None, *, expected: _FileSnapshot) -> None:
     if source is not None:
-        _write_text(path, source)
+        _write_text(path, source, expected=expected)
         return
+    _verify_unchanged(path, expected)
     try:
         path.unlink(missing_ok=True)
     except OSError:
@@ -378,7 +504,13 @@ def run_setup(
     dry_run = "dry-run" in switches
     desired = {
         "matcher": _MATCHER,
-        "hooks": [{"type": "command", "command": _hook_command(environ), "timeout": 5}],
+        "hooks": [
+            {
+                "type": "command",
+                "command": _hook_command(environ),
+                "timeout": HOOK_OUTER_TIMEOUT_SECONDS,
+            }
+        ],
     }
 
     plugin = _opencode_plugin(environ)
@@ -390,7 +522,7 @@ def run_setup(
     for name, path in paths.items():
         try:
             resolved_path = _target_path(path, root, user)
-            payload, state, target_changed = (
+            payload, state, target_changed, snapshot = (
                 _plan_plugin(resolved_path, plugin, action)
                 if name == "opencode"
                 else _plan_hooks(resolved_path, desired, action)
@@ -404,9 +536,9 @@ def run_setup(
         if target_changed and not dry_run:
             try:
                 if name == "opencode":
-                    _write_plugin(resolved_path, payload)
+                    _write_plugin(resolved_path, payload, expected=snapshot)
                 else:
-                    _write_hooks(resolved_path, payload)
+                    _write_hooks(resolved_path, payload, expected=snapshot)
             except CliError as error:
                 results[name] = "failed"
                 errors.append({"target": name, "error": error.message})
@@ -431,6 +563,7 @@ def run_setup(
         [
             f"{PROG} setup hooks {scope} --status",
             f"{PROG} context",
+            "Codex: ensure `[features] hooks = true` and review workspace hooks with `/hooks`.",
         ]
         if action == "install"
         else [

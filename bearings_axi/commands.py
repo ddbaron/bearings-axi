@@ -10,7 +10,6 @@ import sys
 from collections.abc import Callable
 
 from .board import (
-    BOARD_FIELDS,
     board_to_document,
     build_board,
     filter_board,
@@ -18,16 +17,18 @@ from .board import (
 )
 from .contracts import (
     DEFAULT_BODY_TRUNCATE_CHARS,
+    DEFAULT_CONTEXT_TIMEOUT,
     DEFAULT_REFRESH_SECONDS,
     DEFAULT_TIMEOUT_SECONDS,
     DESCRIPTION,
-    FM_HOME_ENV,
     MIN_REFRESH_SECONDS,
-    PROG,
     RECONCILE_SOURCE_ID,
     VALID_COLUMNS,
+    BoardView,
     CliError,
     ExitCode,
+    HomeConfig,
+    HomeNotConfiguredError,
     ParsedCommand,
     usage_error,
 )
@@ -40,35 +41,16 @@ from .firstmate import (
     submit_answer,
     submit_defer,
 )
-from .hooks import DEFAULT_CONTEXT_TIMEOUT, context_document, executable_path, run_setup
+from .hooks import context_document, executable_path, run_setup
 from .output import write_document
 from .projects import load_projects
 from .recurring import load_recurring_jobs
-
-PROJECT_DEFAULT_FIELDS: tuple[str, ...] = ("name", "status", "latest_activity", "mode")
-PROJECT_ALL_FIELDS: tuple[str, ...] = (
-    "name",
-    "status",
-    "latest_activity",
-    "mode",
-    "yolo",
-    "forge",
-    "pr",
-    "branch",
-    "description",
-)
-
-RECURRING_DEFAULT_FIELDS: tuple[str, ...] = ("id", "name", "schedule", "last_activity")
-RECURRING_ALL_FIELDS: tuple[str, ...] = (
-    "id",
-    "name",
-    "schedule",
-    "runner",
-    "project",
-    "last_activity",
-    "source",
-    "notes",
-    "report",
+from .specs import (
+    BOARD_FIELDS,
+    PROJECT_ALL_FIELDS,
+    PROJECT_DEFAULT_FIELDS,
+    RECURRING_ALL_FIELDS,
+    RECURRING_DEFAULT_FIELDS,
 )
 
 
@@ -147,29 +129,44 @@ def _is_interactive_tty() -> bool:
     return bool(sys.stdin.isatty() and sys.stdout.isatty())
 
 
+def _load_board(
+    config: HomeConfig,
+    *,
+    all_decisions: bool = False,
+    all_landed: bool = False,
+    all_queued: bool = False,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+) -> BoardView:
+    """Shared board loader used by both bare non-TTY home view and `board`."""
+    snapshot = fetch_snapshot(
+        config,
+        all_decisions=all_decisions,
+        all_landed=all_landed,
+        all_queued=all_queued,
+        timeout=timeout,
+    )
+    projects = load_projects(config.data_dir)
+    task_meta = fetch_task_metadata(config, timeout=timeout)
+    return build_board(snapshot, projects, task_meta=task_meta)
+
+
 def cmd_home() -> int:
     """Bare non-TTY view: live board when FM_HOME is set, calm unconfigured view else."""
-    if not os.environ.get(FM_HOME_ENV):
+    try:
+        config = resolve_home()
+    except HomeNotConfiguredError as exc:
         write_document(
             {
                 "bin": executable_path(),
                 "description": DESCRIPTION,
                 "configured": False,
-                "status": "Firstmate home is not configured (set FM_HOME or pass --home PATH).",
-                "help": [
-                    "export FM_HOME=/path/to/firstmate",
-                    f"{PROG} board --home /path/to/firstmate",
-                    f"{PROG} doctor --home /path/to/firstmate",
-                ],
+                "status": exc.message,
+                "help": list(exc.help_lines),
             }
         )
         return int(ExitCode.OK)
 
-    config = resolve_home()
-    snapshot = fetch_snapshot(config, timeout=DEFAULT_TIMEOUT_SECONDS)
-    projects = load_projects(config.data_dir)
-    task_meta = fetch_task_metadata(config, timeout=DEFAULT_TIMEOUT_SECONDS)
-    board = build_board(snapshot, projects, task_meta=task_meta)
+    board = _load_board(config, timeout=DEFAULT_TIMEOUT_SECONDS)
     doc = board_to_document(
         board,
         bin_path=executable_path(),
@@ -202,16 +199,13 @@ def cmd_board(cmd: ParsedCommand) -> int:
     all_queued = "all-queued" in cmd.switches
 
     config = resolve_home(home_opt, fm_root_opt)
-    snapshot = fetch_snapshot(
+    board = _load_board(
         config,
         all_decisions=all_decisions,
         all_landed=all_landed,
         all_queued=all_queued,
         timeout=timeout,
     )
-    projects = load_projects(config.data_dir)
-    task_meta = fetch_task_metadata(config, timeout=timeout)
-    board = build_board(snapshot, projects, task_meta=task_meta)
     filtered = filter_board(
         board,
         project=project_opt,

@@ -498,7 +498,20 @@ def test_fields_on_board_projects_and_recurring_validation(
     dec_proj_f = toon_format.decode(capsys.readouterr().out)
     assert list(dec_proj_f["projects"][0].keys()) == ["name", "yolo", "forge", "pr", "branch"]
 
-    # Explicit --fields on board
+    # Explicit --fields on board (also projects warning cards)
+    stub_home.configure(snapshot_fixture="warnings_fleet.json")
+    rc_warn_f = cli_main(["board", "--home", str(stub_home.root), "--fields", "id,owner", "--json"])
+    assert rc_warn_f == 0
+    dec_warn_f = json.loads(capsys.readouterr().out)
+    assert dec_warn_f["warnings"]
+    assert all(list(row.keys()) == ["id", "owner"] for row in dec_warn_f["warnings"])
+
+    # board --help lists valid --fields names derived from shared specs
+    assert cli_main(["board", "--help"]) == 0
+    board_help = capsys.readouterr().out
+    assert "pr_url" in board_help and "activity_at" in board_help
+
+    stub_home.configure(snapshot_fixture="active_fleet.json")
     rc_board_f = cli_main(
         ["board", "--home", str(stub_home.root), "--fields", "id,owner,state", "--json"]
     )
@@ -542,14 +555,96 @@ def test_board_contextual_help_adapts_and_carries_filters(
     # No captain's call items in underway-only filter -> no decide suggestion
     assert not any("bearings-axi decide" in line for line in data["help"])
 
-    # Empty filtered board suggests clearing filters
-    rc_empty_f = cli_main(["board", "--home", home_str, "--project", "nonexistent", "--json"])
+    # Empty filtered board with expansion flag preserves scope + expansion on filter reset
+    rc_empty_f = cli_main(
+        [
+            "board",
+            "--home",
+            home_str,
+            "--project",
+            "nonexistent",
+            "--all-queued",
+            "--json",
+        ]
+    )
     assert rc_empty_f == 0
     data_empty_f = json.loads(capsys.readouterr().out)
-    assert any(line == f"bearings-axi board --home {home_str}" for line in data_empty_f["help"])
+    assert any(
+        line == f"bearings-axi board --home {home_str} --all-queued"
+        for line in data_empty_f["help"]
+    )
+
+    # Active fleet has both a close-only call and a live (also_underway) call -> both decide forms
+    rc_active = cli_main(["board", "--home", home_str, "--json"])
+    assert rc_active == 0
+    data_active = json.loads(capsys.readouterr().out)
+    assert any('--answer "<decision>" --release' in line for line in data_active["help"])
+    assert any(
+        '--answer "<decision>"' in line and "--release" not in line for line in data_active["help"]
+    )
+    # Non-truncation omitted surfaces (bodies, live PRs) must NOT trigger --all-decisions
+    assert not any("--all-decisions" in line for line in data_active["help"])
+
+    # Remote-only secondmate cards must NOT suggest CLI show or decide
+    stub_home.configure(snapshot_fixture="multi_home.json")
+    rc_remote = cli_main(["board", "--home", home_str, "--json"])
+    assert rc_remote == 0
+    data_remote = json.loads(capsys.readouterr().out)
+    assert not any("bearings-axi show" in line for line in data_remote["help"])
+    assert not any("bearings-axi decide" in line for line in data_remote["help"])
+
+    # Truncation suggestion respects --column and carries forward active expansion flags
+    stub_home.configure(
+        snapshot_raw=json.dumps(
+            {
+                "schema": "fm-bearings.v1",
+                "home": "test-home/firstmate",
+                "generated": "2026-12-20T14:04:22Z",
+                "prs": "omitted",
+                "contributions": {"known": 0, "checked": 0, "complete": True, "captain": []},
+                "in_flight": [],
+                "secondmates": [],
+                "secondmate_reconcile": [],
+                "decisions_open": [],
+                "landed": [
+                    {
+                        "id": "landed-1",
+                        "what": "Shipped feature",
+                        "artifact": "local main",
+                        "owner": "(main)",
+                    }
+                ],
+                "gates": [],
+                "reports": [],
+                "recorded_prs": [],
+                "omitted": [
+                    {"surface": "decisions_open showing 5 of 10", "reveal": "--all-decisions"},
+                    {"surface": "landed showing 5 of 12", "reveal": "--all-landed"},
+                ],
+            }
+        )
+    )
+    rc_trunc = cli_main(
+        [
+            "board",
+            "--home",
+            home_str,
+            "--column",
+            "landed",
+            "--all-queued",
+            "--json",
+        ]
+    )
+    assert rc_trunc == 0
+    data_trunc = json.loads(capsys.readouterr().out)
+    assert not any("--all-decisions" in line for line in data_trunc["help"])
+    assert any(
+        line == f"bearings-axi board --home {home_str} --column landed --all-queued --all-landed"
+        for line in data_trunc["help"]
+    )
 
     # Empty unfiltered board adapts to empty columns
-    stub_home.configure(snapshot_fixture="empty_clear.json")
+    stub_home.configure(snapshot_raw=None, snapshot_fixture="empty_clear.json")
     rc_empty = cli_main(["board", "--home", home_str, "--json"])
     assert rc_empty == 0
     data_empty = json.loads(capsys.readouterr().out)
