@@ -3,20 +3,32 @@
 from __future__ import annotations
 
 import math
+import os
 import shutil
 import sys
 from collections.abc import Callable
 
-from .board import board_to_document, build_board, filter_board, sorted_projects_for_board
+from .board import (
+    board_to_document,
+    build_board,
+    filter_board,
+    sorted_projects_for_board,
+)
+from .context import context_document
 from .contracts import (
     DEFAULT_BODY_TRUNCATE_CHARS,
+    DEFAULT_CONTEXT_TIMEOUT,
     DEFAULT_REFRESH_SECONDS,
     DEFAULT_TIMEOUT_SECONDS,
+    DESCRIPTION,
     MIN_REFRESH_SECONDS,
     RECONCILE_SOURCE_ID,
     VALID_COLUMNS,
+    BoardView,
     CliError,
     ExitCode,
+    HomeConfig,
+    HomeNotConfiguredError,
     ParsedCommand,
     usage_error,
 )
@@ -30,13 +42,23 @@ from .firstmate import (
     submit_defer,
 )
 from .output import write_document
+from .paths import executable_path
 from .projects import load_projects
 from .recurring import load_recurring_jobs
+from .setup import run_setup
+from .specs import (
+    BOARD_FIELDS,
+    PROJECT_ALL_FIELDS,
+    PROJECT_DEFAULT_FIELDS,
+    RECURRING_ALL_FIELDS,
+    RECURRING_DEFAULT_FIELDS,
+    scope_flag_suffix,
+)
 
 
-def _parse_timeout(raw: str | None) -> float:
+def _parse_timeout(raw: str | None, *, default: float = DEFAULT_TIMEOUT_SECONDS) -> float:
     if raw is None:
-        return DEFAULT_TIMEOUT_SECONDS
+        return default
     try:
         value = float(raw)
     except ValueError as exc:
@@ -73,8 +95,78 @@ def _parse_refresh(raw: str | None) -> int:
     return value
 
 
+def _parse_fields(
+    raw: str | None,
+    valid_fields: tuple[str, ...],
+    command_name: str,
+) -> tuple[str, ...] | None:
+    if raw is None:
+        return None
+    parts = [part.strip() for part in raw.split(",")]
+    if not parts or any(not part for part in parts):
+        raise usage_error(
+            f"Invalid --fields value {raw!r} for {command_name}: expected comma-separated names.",
+            [f"Valid --fields for {command_name}: {', '.join(valid_fields)}"],
+        )
+    valid_set = frozenset(valid_fields)
+    unknown = [part for part in parts if part not in valid_set]
+    if unknown:
+        raise usage_error(
+            f"Unknown --fields value(s) for {command_name}: {', '.join(unknown)}.",
+            [f"Valid --fields for {command_name}: {', '.join(valid_fields)}"],
+        )
+    return tuple(dict.fromkeys(parts))
+
+
 def _is_interactive_tty() -> bool:
     return bool(sys.stdin.isatty() and sys.stdout.isatty())
+
+
+def _load_board(
+    config: HomeConfig,
+    *,
+    all_decisions: bool = False,
+    all_landed: bool = False,
+    all_queued: bool = False,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+) -> BoardView:
+    """Shared board loader used by both bare non-TTY home view and `board`."""
+    snapshot = fetch_snapshot(
+        config,
+        all_decisions=all_decisions,
+        all_landed=all_landed,
+        all_queued=all_queued,
+        timeout=timeout,
+    )
+    projects = load_projects(config.data_dir)
+    task_meta = fetch_task_metadata(config, timeout=timeout)
+    return build_board(snapshot, projects, task_meta=task_meta)
+
+
+def cmd_home() -> int:
+    """Bare non-TTY view: live board when FM_HOME is set, calm unconfigured view else."""
+    try:
+        config = resolve_home()
+    except HomeNotConfiguredError as exc:
+        write_document(
+            {
+                "bin": executable_path(),
+                "description": DESCRIPTION,
+                "configured": False,
+                "status": exc.message,
+                "help": list(exc.help_lines),
+            }
+        )
+        return int(ExitCode.OK)
+
+    board = _load_board(config, timeout=DEFAULT_TIMEOUT_SECONDS)
+    doc = board_to_document(
+        board,
+        bin_path=executable_path(),
+        description=DESCRIPTION,
+    )
+    write_document(doc)
+    return int(ExitCode.OK)
 
 
 def cmd_board(cmd: ParsedCommand) -> int:
@@ -89,25 +181,42 @@ def cmd_board(cmd: ParsedCommand) -> int:
             f"Invalid --column {column!r}: expected one of {', '.join(VALID_COLUMNS)}.",
             ["bearings-axi board --column captains_call"],
         )
+    fields = _parse_fields(cmd.options.get("fields"), BOARD_FIELDS, "board")
     timeout = _parse_timeout(cmd.options.get("timeout"))
-    config = resolve_home(cmd.options.get("home"), cmd.options.get("fm-root"))
-    snapshot = fetch_snapshot(
+    home_opt = cmd.options.get("home")
+    fm_root_opt = cmd.options.get("fm-root")
+    project_opt = cmd.options.get("project")
+    owner_opt = cmd.options.get("owner")
+    all_decisions = "all-decisions" in cmd.switches
+    all_landed = "all-landed" in cmd.switches
+    all_queued = "all-queued" in cmd.switches
+
+    config = resolve_home(home_opt, fm_root_opt)
+    board = _load_board(
         config,
-        all_decisions="all-decisions" in cmd.switches,
-        all_landed="all-landed" in cmd.switches,
-        all_queued="all-queued" in cmd.switches,
+        all_decisions=all_decisions,
+        all_landed=all_landed,
+        all_queued=all_queued,
         timeout=timeout,
     )
-    projects = load_projects(config.data_dir)
-    task_meta = fetch_task_metadata(config, timeout=timeout)
-    board = build_board(snapshot, projects, task_meta=task_meta)
     filtered = filter_board(
         board,
-        project=cmd.options.get("project"),
-        owner=cmd.options.get("owner"),
+        project=project_opt,
+        owner=owner_opt,
         column=column,
     )
-    doc = board_to_document(filtered)
+    doc = board_to_document(
+        filtered,
+        fields=fields,
+        home_opt=home_opt,
+        fm_root_opt=fm_root_opt,
+        project_opt=project_opt,
+        column_opt=column,
+        owner_opt=owner_opt,
+        all_decisions=all_decisions,
+        all_landed=all_landed,
+        all_queued=all_queued,
+    )
     write_document(doc, as_json="json" in cmd.switches)
     return int(ExitCode.OK)
 
@@ -120,7 +229,9 @@ def cmd_show(cmd: ParsedCommand) -> int:
         )
     task_id = cmd.positionals[0]
     timeout = _parse_timeout(cmd.options.get("timeout"))
-    config = resolve_home(cmd.options.get("home"), cmd.options.get("fm-root"))
+    home_opt = cmd.options.get("home")
+    fm_root_opt = cmd.options.get("fm-root")
+    config = resolve_home(home_opt, fm_root_opt)
     detail = fetch_task_detail(config, task_id, timeout=timeout)
 
     full = "full" in cmd.switches
@@ -151,9 +262,10 @@ def cmd_show(cmd: ParsedCommand) -> int:
         "body": body,
     }
     if body_truncated:
+        scope = scope_flag_suffix(home_opt, fm_root_opt)
         doc["body_truncated"] = True
         doc["body_total_chars"] = body_total_chars
-        doc["next_steps"] = [f"bearings-axi show {task_id} --full"]
+        doc["help"] = [f"bearings-axi show {task_id} --full{scope}"]
     write_document(doc)
     return int(ExitCode.OK)
 
@@ -237,8 +349,14 @@ def cmd_projects(cmd: ParsedCommand) -> int:
             f"Unexpected positional argument(s) for projects: {' '.join(cmd.positionals)}",
             ["bearings-axi projects --help"],
         )
+    selected_fields = (
+        _parse_fields(cmd.options.get("fields"), PROJECT_ALL_FIELDS, "projects")
+        or PROJECT_DEFAULT_FIELDS
+    )
     timeout = _parse_timeout(cmd.options.get("timeout"))
-    config = resolve_home(cmd.options.get("home"), cmd.options.get("fm-root"))
+    home_opt = cmd.options.get("home")
+    fm_root_opt = cmd.options.get("fm-root")
+    config = resolve_home(home_opt, fm_root_opt)
     projects = load_projects(config.data_dir)
 
     board = None
@@ -251,8 +369,9 @@ def cmd_projects(cmd: ParsedCommand) -> int:
         snapshot_warning = exc.message
 
     ordered_projects = sorted_projects_for_board(projects, board)
-    rows = [
-        {
+    rows: list[dict[str, object]] = []
+    for summary in ordered_projects:
+        full_row: dict[str, object] = {
             "name": summary.project.name,
             "status": summary.breakdown or "-",
             "latest_activity": summary.latest_activity or "-",
@@ -261,9 +380,11 @@ def cmd_projects(cmd: ParsedCommand) -> int:
             "forge": summary.project.forge,
             "pr": summary.project.pr,
             "branch": summary.project.branch_prefix,
+            "description": summary.project.description or "-",
         }
-        for summary in ordered_projects
-    ]
+        rows.append({field: full_row[field] for field in selected_fields})
+
+    scope = scope_flag_suffix(home_opt, fm_root_opt)
     doc: dict[str, object] = {
         "home": str(config.fm_home),
         "project_count": len(rows),
@@ -273,6 +394,15 @@ def cmd_projects(cmd: ParsedCommand) -> int:
         doc["status"] = "No projects registered in data/projects.md"
     if snapshot_warning:
         doc["snapshot_warning"] = snapshot_warning
+    help_lines: list[str] = []
+    if rows:
+        help_lines.append(f"bearings-axi board --project <name>{scope}")
+    if cmd.options.get("fields") is None:
+        help_lines.append(
+            f"bearings-axi projects --fields name,status,mode,yolo,forge,pr,branch{scope}"
+        )
+    if help_lines:
+        doc["help"] = help_lines
     write_document(doc)
     return int(ExitCode.OK)
 
@@ -283,19 +413,30 @@ def cmd_recurring(cmd: ParsedCommand) -> int:
             f"Unexpected positional argument(s) for recurring: {' '.join(cmd.positionals)}",
             ["bearings-axi recurring --help"],
         )
-    config = resolve_home(cmd.options.get("home"), cmd.options.get("fm-root"))
+    selected_fields = (
+        _parse_fields(cmd.options.get("fields"), RECURRING_ALL_FIELDS, "recurring")
+        or RECURRING_DEFAULT_FIELDS
+    )
+    home_opt = cmd.options.get("home")
+    fm_root_opt = cmd.options.get("fm-root")
+    config = resolve_home(home_opt, fm_root_opt)
     result = load_recurring_jobs(config)
-    rows = [
-        {
-            "id": j.id,
-            "name": j.name,
-            "schedule": j.schedule,
-            "runner": j.runner,
-            "project": j.project or "-",
-            "last_activity": j.last_activity,
+    rows: list[dict[str, object]] = []
+    for job in result.jobs:
+        full_row: dict[str, object] = {
+            "id": job.id,
+            "name": job.name,
+            "schedule": job.schedule,
+            "runner": job.runner,
+            "project": job.project or "-",
+            "last_activity": job.last_activity,
+            "source": job.source or "-",
+            "notes": job.notes or "-",
+            "report": job.report_path or "-",
         }
-        for j in result.jobs
-    ]
+        rows.append({field: full_row[field] for field in selected_fields})
+
+    scope = scope_flag_suffix(home_opt, fm_root_opt)
     doc: dict[str, object] = {
         "home": str(config.fm_home),
         "job_count": len(rows),
@@ -303,6 +444,10 @@ def cmd_recurring(cmd: ParsedCommand) -> int:
     }
     if result.notice:
         doc["status"] = result.notice
+    if cmd.options.get("fields") is None and rows:
+        doc["help"] = [
+            f"bearings-axi recurring --fields id,name,schedule,runner,project,last_activity{scope}"
+        ]
     write_document(doc)
     return int(ExitCode.OK)
 
@@ -314,11 +459,13 @@ def cmd_doctor(cmd: ParsedCommand) -> int:
             ["bearings-axi doctor --help"],
         )
     timeout = _parse_timeout(cmd.options.get("timeout"))
+    home_opt = cmd.options.get("home")
+    fm_root_opt = cmd.options.get("fm-root")
     problems: list[str] = []
     checks: dict[str, object] = {}
 
     try:
-        config = resolve_home(cmd.options.get("home"), cmd.options.get("fm-root"))
+        config = resolve_home(home_opt, fm_root_opt)
         checks["fm_home"] = str(config.fm_home)
         checks["fm_root"] = str(config.fm_root)
     except CliError as exc:
@@ -329,7 +476,7 @@ def cmd_doctor(cmd: ParsedCommand) -> int:
                 "problem_count": len(problems),
                 "checks": checks,
                 "problems": problems,
-                "next_steps": list(exc.help_lines),
+                "help": list(exc.help_lines),
             }
         )
         return int(ExitCode.FAILURE)
@@ -403,11 +550,12 @@ def cmd_doctor(cmd: ParsedCommand) -> int:
     else:
         checks["reconcile_binding"] = "unbound"
 
-    next_steps: list[str] = []
+    scope = scope_flag_suffix(home_opt, fm_root_opt)
+    help_lines: list[str] = []
     if binding_checked and not bound:
-        next_steps.append(f"fm-captain-hold.sh bind {RECONCILE_SOURCE_ID} --any-origin")
+        help_lines.append(f"fm-captain-hold.sh bind {RECONCILE_SOURCE_ID} --any-origin")
     if snapshot_ok:
-        next_steps.append("bearings-axi board")
+        help_lines.append(f"bearings-axi board{scope}")
 
     doc: dict[str, object] = {
         "ok": len(problems) == 0,
@@ -415,10 +563,33 @@ def cmd_doctor(cmd: ParsedCommand) -> int:
         "checks": checks,
         "problems": problems,
     }
-    if next_steps:
-        doc["next_steps"] = next_steps
+    if help_lines:
+        doc["help"] = help_lines
     write_document(doc)
     return int(ExitCode.OK if not problems else ExitCode.FAILURE)
+
+
+def cmd_setup(cmd: ParsedCommand) -> int:
+    doc, code = run_setup(cmd, os.environ)
+    write_document(doc)
+    return int(code)
+
+
+def cmd_context(cmd: ParsedCommand) -> int:
+    if cmd.positionals:
+        raise usage_error(
+            f"Unexpected positional argument(s) for context: {' '.join(cmd.positionals)}",
+            ["bearings-axi context --help"],
+        )
+    timeout = _parse_timeout(cmd.options.get("timeout"), default=DEFAULT_CONTEXT_TIMEOUT)
+    doc = context_document(
+        os.environ,
+        home_opt=cmd.options.get("home"),
+        fm_root_opt=cmd.options.get("fm-root"),
+        timeout=timeout,
+    )
+    write_document(doc)
+    return int(ExitCode.OK)
 
 
 def cmd_tui(

@@ -43,8 +43,10 @@ from .contracts import (
     PROVENANCE_SOURCE,
     RECONCILE_SOURCE_ID,
     RESERVED_RECONCILE_WORD,
+    TASK_ID_RE,
     DecisionResult,
     HomeConfig,
+    HomeNotConfiguredError,
     TaskDetail,
     TaskMeta,
     failure,
@@ -52,8 +54,16 @@ from .contracts import (
 )
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_TASK_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_TASK_ID_RE = TASK_ID_RE
 _LIST_KEY_RE = re.compile(r"^([A-Za-z0-9_.-]+)\[\d+\]$")
+_VERIFIED_SKIPPED_NOOP_REASONS = frozenset(
+    {
+        "already closed",
+        "already answered",
+        "already released",
+        "not held for the captain",
+    }
+)
 
 
 def _kill_process_group(proc: subprocess.Popen[str]) -> None:
@@ -137,10 +147,7 @@ def resolve_home(
         "bearings-axi board --home /path/to/firstmate",
     )
     if not raw_home:
-        raise failure(
-            "Firstmate home is not configured (set FM_HOME or pass --home PATH).",
-            home_help,
-        )
+        raise HomeNotConfiguredError()
 
     fm_home = _resolve_path(raw_home, "Firstmate home", home_help)
     try:
@@ -681,6 +688,26 @@ def should_release_on_answer(
     return False if detail_state else None
 
 
+def _is_verified_skipped_noop(line: str, task_id: str, rc: int) -> bool:
+    """Accept `skipped:` as exit-0 no-op only when verified against Firstmate's contract.
+
+    `fm-captain-hold.sh answers` prints `skipped: <id> (<reason>)` and exits 1 for both
+    already-settled tasks (`already closed`, `already answered`, `already released`,
+    `not held for the captain`) and real failures (absent id, missing option words,
+    failed write). Only verified idempotent no-op states (or an explicit exit-0 `skipped:`
+    line) are treated as success.
+    """
+    if not line.startswith("skipped:"):
+        return False
+    if rc == 0:
+        return True
+    prefix = f"skipped: {task_id} ("
+    if not (line.startswith(prefix) and line.endswith(")")):
+        return False
+    reason = line[len(prefix) : -1].strip().lower()
+    return reason in _VERIFIED_SKIPPED_NOOP_REASONS
+
+
 def submit_answer(
     config: HomeConfig,
     task_id: str,
@@ -742,14 +769,24 @@ def submit_answer(
     combined_lines = [
         line.strip() for line in (stdout + "\n" + stderr).splitlines() if line.strip()
     ]
-    refused = next(
-        (line for line in combined_lines if line.startswith(("refused:", "skipped:"))), None
-    )
-    if rc != 0 or refused is not None:
-        detail = refused or _first_detail(stderr, stdout, f"exited with status {rc}")
+    refused = next((line for line in combined_lines if line.startswith("refused:")), None)
+    skipped = next((line for line in combined_lines if line.startswith("skipped:")), None)
+    verified_skipped = skipped is not None and _is_verified_skipped_noop(skipped, task_id, rc)
+    if refused is not None or (rc != 0 and not verified_skipped):
+        detail = refused or skipped or _first_detail(stderr, stdout, f"exited with status {rc}")
         raise failure(
             f"Decision rejected by Firstmate: {detail}",
             [f"bearings-axi show {task_id} --full", "bearings-axi doctor"],
+        )
+
+    if verified_skipped and skipped is not None:
+        return DecisionResult(
+            action=action,
+            task_id=task_id,
+            status="skipped",
+            message=skipped,
+            stdout=stdout,
+            stderr=stderr,
         )
 
     status = "released" if release else "closed"

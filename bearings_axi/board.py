@@ -10,6 +10,8 @@ from .contracts import (
     COLUMN_CHARTED_NEXT,
     COLUMN_LANDED,
     COLUMN_UNDERWAY,
+    PROG,
+    TASK_ID_RE,
     VALID_COLUMNS,
     WARNING_GATE_IDS,
     BoardView,
@@ -20,6 +22,7 @@ from .contracts import (
     TaskMeta,
 )
 from .projects import normalize_repo_to_project
+from .specs import BOARD_DEFAULT_FIELDS_BY_COLUMN, flag_suffix
 
 
 def _str(value: object) -> str:
@@ -32,6 +35,15 @@ def _list_of_dicts(raw: object) -> list[dict[str, object]]:
     if not isinstance(raw, list):
         return []
     return [item for item in raw if isinstance(item, dict)]
+
+
+def _safe_int(value: object) -> int:
+    if value is None:
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 _ACTIVITY_TIMESTAMP_KEYS = (
@@ -155,8 +167,8 @@ def build_board(
     contrib_raw = snapshot.get("contributions")
     contrib = contrib_raw if isinstance(contrib_raw, Mapping) else {}
     proven_clear = bool(contrib.get("proven_clear", False))
-    contrib_checked = int(contrib.get("checked", 0) or 0)
-    contrib_known = int(contrib.get("known", 0) or 0)
+    contrib_checked = _safe_int(contrib.get("checked", 0))
+    contrib_known = _safe_int(contrib.get("known", 0))
 
     # First pass: collect underway ids & repos so we can cross-badge held underway tasks
     in_flight_rows = _list_of_dicts(snapshot.get("in_flight"))
@@ -516,39 +528,190 @@ def empty_state_message(board: BoardView, column: str) -> str:
     return "Empty"
 
 
-def board_to_document(board: BoardView) -> dict[str, object]:
+def is_local_actionable_card(card: Card) -> bool:
+    """Return True if the card is a local (main) task addressable by CLI show/decide."""
+    return card.owner == "(main)" and not card.is_warning and bool(TASK_ID_RE.match(card.id))
+
+
+def _card_field_value(card: Card, field: str) -> object:
+    if field == "id":
+        return card.id
+    if field == "column":
+        return card.column
+    if field == "owner":
+        return card.owner
+    if field in ("title", "name", "what"):
+        return card.title
+    if field == "summary":
+        return card.summary
+    if field == "state":
+        return card.state or "-"
+    if field == "kind":
+        return card.kind or "-"
+    if field == "repo":
+        return card.project or card.repo or "-"
+    if field == "project":
+        return card.project or "-"
+    if field == "filed":
+        return card.filed or "-"
+    if field == "activity_at":
+        return card.activity_at or "-"
+    if field == "artifact":
+        return card.artifact or "-"
+    if field == "pr_url":
+        return card.pr_url or "-"
+    if field == "reason":
+        return card.reason or card.title or "-"
+    if field == "blocked_by":
+        return card.blocked_by or "-"
+    if field == "doing":
+        return card.doing or "-"
+    if field == "question":
+        return card.question or "-"
+    return "-"
+
+
+def _project_card(card: Card, fields: Sequence[str]) -> dict[str, object]:
+    return {field: _card_field_value(card, field) for field in fields}
+
+
+def _contextual_board_help(
+    board: BoardView,
+    *,
+    home_opt: str | None = None,
+    fm_root_opt: str | None = None,
+    project_opt: str | None = None,
+    column_opt: str | None = None,
+    owner_opt: str | None = None,
+    all_decisions: bool = False,
+    all_landed: bool = False,
+    all_queued: bool = False,
+) -> list[str]:
+    scope = flag_suffix((("home", home_opt), ("fm-root", fm_root_opt)))
+    active_expansions = (
+        ("all-decisions", all_decisions),
+        ("all-landed", all_landed),
+        ("all-queued", all_queued),
+    )
+    board_flags = flag_suffix(
+        (
+            ("home", home_opt),
+            ("fm-root", fm_root_opt),
+            ("project", project_opt),
+            ("column", column_opt),
+            ("owner", owner_opt),
+        ),
+        active_expansions,
+    )
+    reset_flags = flag_suffix(
+        (("home", home_opt), ("fm-root", fm_root_opt)),
+        active_expansions,
+    )
+
+    captains_cards = board.columns[COLUMN_CAPTAINS_CALL]
+    underway_cards = board.columns[COLUMN_UNDERWAY]
+    charted_cards = tuple(c for c in board.columns[COLUMN_CHARTED_NEXT] if not c.is_warning)
+    landed_cards = board.columns[COLUMN_LANDED]
+    total_visible = (
+        len(captains_cards) + len(underway_cards) + len(charted_cards) + len(landed_cards)
+    )
+
+    actionable_calls = [c for c in captains_cards if is_local_actionable_card(c)]
+    has_live_call = any(c.also_underway for c in actionable_calls)
+    has_close_call = any(not c.also_underway for c in actionable_calls)
+    actionable_other = any(
+        is_local_actionable_card(c) for c in (*underway_cards, *charted_cards, *landed_cards)
+    )
+
+    suggestions: list[str] = []
+    if actionable_calls:
+        suggestions.append(f"{PROG} show <task-id> --full{scope}")
+        if has_close_call:
+            suggestions.append(f'{PROG} decide <task-id> --answer "<decision>"{scope}')
+        if has_live_call:
+            suggestions.append(f'{PROG} decide <task-id> --answer "<decision>" --release{scope}')
+    elif actionable_other:
+        suggestions.append(f"{PROG} show <task-id> --full{scope}")
+
+    if total_visible == 0 and board.is_filtered:
+        suggestions.append(f"{PROG} board{reset_flags}")
+        suggestions.append(f"{PROG} projects{scope}")
+    elif total_visible == 0:
+        suggestions.append(f"{PROG} projects{scope}")
+        suggestions.append(f"{PROG} recurring{scope}")
+        suggestions.append(f"{PROG} doctor{scope}")
+
+    omitted_reveals = {o.get("reveal", "") for o in board.omitted}
+    if (
+        "--all-decisions" in omitted_reveals
+        and not all_decisions
+        and column_opt in (None, COLUMN_CAPTAINS_CALL)
+    ):
+        suggestions.append(f"{PROG} board{board_flags} --all-decisions")
+    if (
+        "--all-queued" in omitted_reveals
+        and not all_queued
+        and column_opt in (None, COLUMN_CHARTED_NEXT)
+    ):
+        suggestions.append(f"{PROG} board{board_flags} --all-queued")
+    if "--all-landed" in omitted_reveals and not all_landed and column_opt in (None, COLUMN_LANDED):
+        suggestions.append(f"{PROG} board{board_flags} --all-landed")
+
+    if board.is_filtered and len(suggestions) < 2:
+        suggestions.append(f"{PROG} board{reset_flags}")
+    if len(suggestions) < 2:
+        suggestions.append(f"{PROG} projects{scope}")
+    return list(dict.fromkeys(suggestions))
+
+
+def board_to_document(
+    board: BoardView,
+    *,
+    fields: Sequence[str] | None = None,
+    bin_path: str | None = None,
+    description: str | None = None,
+    home_opt: str | None = None,
+    fm_root_opt: str | None = None,
+    project_opt: str | None = None,
+    column_opt: str | None = None,
+    owner_opt: str | None = None,
+    all_decisions: bool = False,
+    all_landed: bool = False,
+    all_queued: bool = False,
+) -> dict[str, object]:
     """Build the compact AXI TOON/JSON board document."""
-    captains_rows = [
-        {"id": c.id, "owner": c.owner, "summary": c.summary}
-        for c in board.columns[COLUMN_CAPTAINS_CALL]
-    ]
-    underway_rows = [
-        {"id": c.id, "state": c.state, "repo": c.project or c.repo or "-", "name": c.title}
-        for c in board.columns[COLUMN_UNDERWAY]
-    ]
+    captains_fields = fields or BOARD_DEFAULT_FIELDS_BY_COLUMN[COLUMN_CAPTAINS_CALL]
+    underway_fields = fields or BOARD_DEFAULT_FIELDS_BY_COLUMN[COLUMN_UNDERWAY]
+    charted_fields = fields or BOARD_DEFAULT_FIELDS_BY_COLUMN[COLUMN_CHARTED_NEXT]
+    landed_fields = fields or BOARD_DEFAULT_FIELDS_BY_COLUMN[COLUMN_LANDED]
+    warning_fields = fields or BOARD_DEFAULT_FIELDS_BY_COLUMN["warnings"]
+
+    captains_rows = [_project_card(c, captains_fields) for c in board.columns[COLUMN_CAPTAINS_CALL]]
+    underway_rows = [_project_card(c, underway_fields) for c in board.columns[COLUMN_UNDERWAY]]
     charted_rows = [
-        {"id": c.id, "kind": c.kind, "filed": c.filed or "-", "title": c.title}
+        _project_card(c, charted_fields)
         for c in board.columns[COLUMN_CHARTED_NEXT]
         if not c.is_warning
     ]
-    warning_rows = [
-        {"id": c.id, "owner": c.owner, "reason": c.reason or c.title, "title": c.title}
-        for c in board.warnings
-    ]
-    landed_rows = [
-        {"id": c.id, "owner": c.owner, "artifact": c.artifact or "-", "what": c.title}
-        for c in board.columns[COLUMN_LANDED]
-    ]
+    landed_rows = [_project_card(c, landed_fields) for c in board.columns[COLUMN_LANDED]]
+    warning_rows = [_project_card(c, warning_fields) for c in board.warnings]
 
-    doc: dict[str, object] = {
-        "home": board.home,
-        "generated": board.generated,
-        "counts": dict(board.counts),
-        "captains_call": captains_rows,
-        "underway": underway_rows,
-        "charted_next": charted_rows,
-        "landed": landed_rows,
-    }
+    doc: dict[str, object] = {}
+    if bin_path is not None:
+        doc["bin"] = bin_path
+    if description is not None:
+        doc["description"] = description
+    doc.update(
+        {
+            "home": board.home,
+            "generated": board.generated,
+            "counts": dict(board.counts),
+            "captains_call": captains_rows,
+            "underway": underway_rows,
+            "charted_next": charted_rows,
+            "landed": landed_rows,
+        }
+    )
     if not captains_rows and not board.is_filtered:
         doc["captains_call_status"] = empty_state_message(board, COLUMN_CAPTAINS_CALL)
     if warning_rows:
@@ -560,11 +723,17 @@ def board_to_document(board: BoardView) -> dict[str, object]:
     doc["omitted_count"] = len(board.omitted)
     if board.omitted:
         doc["omitted"] = [dict(o) for o in board.omitted]
-    doc["next_steps"] = [
-        "bearings-axi show <task-id> --full",
-        'bearings-axi decide <task-id> --answer "<decision>"',
-        "bearings-axi board --all-decisions",
-    ]
+    doc["help"] = _contextual_board_help(
+        board,
+        home_opt=home_opt,
+        fm_root_opt=fm_root_opt,
+        project_opt=project_opt,
+        column_opt=column_opt,
+        owner_opt=owner_opt,
+        all_decisions=all_decisions,
+        all_landed=all_landed,
+        all_queued=all_queued,
+    )
     return doc
 
 

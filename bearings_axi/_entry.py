@@ -16,7 +16,7 @@ _VERSION_FLAGS = ("--version", "-v", "-V")
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) == 1 and args[0] in _VERSION_FLAGS:
-        sys.stdout.write(f"bearings-axi {VERSION}\n")
+        sys.stdout.write(f"{VERSION}\n")
         sys.stdout.flush()
         return 0
     from .cli import main as cli_main

@@ -1,3 +1,3 @@
 """Package version for bearings-axi."""
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"

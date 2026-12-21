@@ -5,20 +5,21 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable, Sequence
 
+from ._version import VERSION
 from .commands import (
     cmd_board,
+    cmd_context,
     cmd_decide,
     cmd_defer,
     cmd_doctor,
+    cmd_home,
     cmd_projects,
     cmd_recurring,
+    cmd_setup,
     cmd_show,
     cmd_tui,
 )
 from .contracts import (
-    DEFAULT_REFRESH_SECONDS,
-    DEFAULT_TIMEOUT_SECONDS,
-    MIN_REFRESH_SECONDS,
     PROG,
     CliError,
     ExitCode,
@@ -26,112 +27,54 @@ from .contracts import (
     usage_error,
 )
 from .output import error_document, write_document
+from .specs import COMMAND_SPECS
 
 _HELP_FLAGS = frozenset({"-h", "--help"})
+_VERSION_FLAGS = frozenset({"--version", "-v", "-V"})
+_ROOT_FLAGS = ("--help", "-h", "--version", "-v", "-V")
 
-_COMMAND_SPECS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    # command: (value_options, boolean_switches)
-    "tui": (
-        frozenset({"home", "fm-root", "project", "refresh", "timeout"}),
-        frozenset({"all-decisions"}),
-    ),
-    "board": (
-        frozenset({"home", "fm-root", "project", "column", "owner", "timeout"}),
-        frozenset({"all-decisions", "all-landed", "all-queued", "json"}),
-    ),
-    "show": (
-        frozenset({"home", "fm-root", "timeout"}),
-        frozenset({"full"}),
-    ),
-    "decide": (
-        frozenset({"home", "fm-root", "answer", "label", "timeout"}),
-        frozenset({"release"}),
-    ),
-    "defer": (
-        frozenset({"home", "fm-root", "until", "reason", "timeout"}),
-        frozenset(),
-    ),
-    "projects": (
-        frozenset({"home", "fm-root", "timeout"}),
-        frozenset(),
-    ),
-    "recurring": (
-        frozenset({"home", "fm-root"}),
-        frozenset(),
-    ),
-    "doctor": (
-        frozenset({"home", "fm-root", "timeout"}),
-        frozenset(),
-    ),
+_USAGE: dict[str, str] = {name: spec.usage for name, spec in COMMAND_SPECS.items()}
+_SUBCOMMAND_HELP: dict[str, str] = {
+    name: spec.format_help() for name, spec in COMMAND_SPECS.items()
 }
 
 _TOP_HELP = f"""{PROG} - Terminal Kanban TUI and AXI CLI for Firstmate
 
 Usage:
   {PROG}                        Open TUI on TTY, or print TOON board when piped
-  {PROG} tui [options]          Always open the interactive Kanban TUI
-  {PROG} board [options]        Print compact TOON (or --json) Kanban board
-  {PROG} show <task-id> [--full] Show full task detail in TOON
+  {PROG} tui [options]          {COMMAND_SPECS["tui"].summary}
+  {PROG} board [options]        {COMMAND_SPECS["board"].summary}
+  {PROG} show <task-id> [--full] {COMMAND_SPECS["show"].summary}
   {PROG} decide <task-id> --answer TEXT [--label TEXT] [--release]
   {PROG} defer <task-id> --until YYYY-MM-DD [--reason TEXT]
-  {PROG} projects [options]     List registered projects from data/projects.md
-  {PROG} recurring [options]    List recurring jobs from data/recurring.toml
-  {PROG} doctor [options]       Check Firstmate home, scripts, and snapshot health
+  {PROG} projects [options]     {COMMAND_SPECS["projects"].summary}
+  {PROG} recurring [options]    {COMMAND_SPECS["recurring"].summary}
+  {PROG} doctor [options]       {COMMAND_SPECS["doctor"].summary}
+  {PROG} setup hooks [options]  {COMMAND_SPECS["setup"].summary}
+  {PROG} context [options]      {COMMAND_SPECS["context"].summary}
   {PROG} --version | -v | -V    Print version
 
-Run '{PROG} <command> --help' for command-specific options.
+Run '{PROG} <command> --help' for command-specific options and examples.
 """
 
-_SUBCOMMAND_HELP: dict[str, str] = {
-    "tui": (
-        f"Usage: {PROG} tui [--home PATH] [--fm-root PATH] [--project NAME] "
-        f"[--refresh SECONDS] [--timeout SECONDS] [--all-decisions]\n\n"
-        f"Launch the interactive Kanban TUI (exits 2 when not attached to a TTY).\n"
-        f"Auto-refresh defaults to {DEFAULT_REFRESH_SECONDS}s "
-        f"(minimum {MIN_REFRESH_SECONDS}s, or 0 to disable).\n"
-    ),
-    "board": (
-        f"Usage: {PROG} board [--home PATH] [--fm-root PATH] [--project NAME] "
-        f"[--column COL] [--owner HOME] [--all-decisions] [--all-landed] "
-        f"[--all-queued] [--timeout SECONDS] [--json]\n\n"
-        f"Print the compact TOON (or --json) Kanban board without opening a TUI.\n"
-        f"Columns: captains_call, underway, charted_next, landed.\n"
-    ),
-    "show": (
-        f"Usage: {PROG} show <task-id> [--full] [--home PATH] [--fm-root PATH] "
-        f"[--timeout SECONDS]\n\n"
-        f"Display task details via fm-tasks-axi.sh show <id> --full.\n"
-        f"Body is truncated at 1500 chars unless --full is passed.\n"
-    ),
-    "decide": (
-        f"Usage: {PROG} decide <task-id> --answer TEXT [--label TEXT] [--release] "
-        f"[--home PATH] [--fm-root PATH] [--timeout SECONDS]\n\n"
-        f"Record a captain decision through fm-captain-hold.sh.\n"
-    ),
-    "defer": (
-        f"Usage: {PROG} defer <task-id> --until YYYY-MM-DD [--reason TEXT] "
-        f"[--home PATH] [--fm-root PATH] [--timeout SECONDS]\n\n"
-        f"Defer a captain-held task via fm-captain-hold.sh hold --until.\n"
-    ),
-    "projects": (
-        f"Usage: {PROG} projects [--home PATH] [--fm-root PATH] [--timeout SECONDS]\n\n"
-        "List registered projects from data/projects.md with posture and status breakdown.\n"
-    ),
-    "recurring": (
-        f"Usage: {PROG} recurring [--home PATH] [--fm-root PATH]\n\n"
-        f"List recurring jobs from data/recurring.toml with schedule, runner, and last activity.\n"
-    ),
-    "doctor": (
-        f"Usage: {PROG} doctor [--home PATH] [--fm-root PATH] [--timeout SECONDS]\n\n"
-        f"Check FM_HOME, Firstmate scripts, jq, tasks-axi, snapshot health, and bindings.\n"
-        f"Default timeout is {int(DEFAULT_TIMEOUT_SECONDS)}s.\n"
-    ),
-}
+
+def valid_flags_for(name: str) -> tuple[str, ...]:
+    """Return sorted CLI flag names (with leading --) accepted by a subcommand."""
+    return COMMAND_SPECS[name].valid_flags
+
+
+def _flag_help_lines(name: str) -> list[str]:
+    flags = ", ".join((*valid_flags_for(name), "--help"))
+    return [
+        f"Valid flags for {name}: {flags}",
+        f"Usage: {_USAGE[name]}",
+    ]
 
 
 def parse_subcommand_args(name: str, args: Sequence[str]) -> ParsedCommand:
     """Strictly parse options, switches, and positionals for one subcommand."""
-    value_opts, switches = _COMMAND_SPECS[name]
+    spec = COMMAND_SPECS[name]
+    value_opts, switches = spec.value_options, spec.switches
     positionals: list[str] = []
     parsed_opts: dict[str, str] = {}
     parsed_switches: set[str] = set()
@@ -155,37 +98,52 @@ def parse_subcommand_args(name: str, args: Sequence[str]) -> ParsedCommand:
                 if opt_name in switches:
                     raise usage_error(
                         f"Flag --{opt_name} does not take a value.",
-                        [f"{PROG} {name} --help"],
+                        _flag_help_lines(name),
                     )
                 if opt_name not in value_opts:
                     raise usage_error(
                         f"Unknown option --{opt_name} for {name}.",
-                        [f"{PROG} {name} --help"],
+                        _flag_help_lines(name),
+                    )
+                if opt_name in parsed_opts:
+                    raise usage_error(
+                        f"Repeated option --{opt_name} for {name}.",
+                        [f"Specify --{opt_name} at most once.", *_flag_help_lines(name)],
                     )
                 parsed_opts[opt_name] = opt_val
                 i += 1
                 continue
             if body in switches:
+                if body in parsed_switches:
+                    raise usage_error(
+                        f"Repeated flag --{body} for {name}.",
+                        [f"Specify --{body} at most once.", *_flag_help_lines(name)],
+                    )
                 parsed_switches.add(body)
                 i += 1
                 continue
             if body in value_opts:
+                if body in parsed_opts:
+                    raise usage_error(
+                        f"Repeated option --{body} for {name}.",
+                        [f"Specify --{body} at most once.", *_flag_help_lines(name)],
+                    )
                 if i + 1 >= len(args) or args[i + 1].startswith("--"):
                     raise usage_error(
                         f"Option --{body} requires a value.",
-                        [f"{PROG} {name} --help"],
+                        _flag_help_lines(name),
                     )
                 parsed_opts[body] = args[i + 1]
                 i += 2
                 continue
             raise usage_error(
                 f"Unknown option --{body} for {name}.",
-                [f"{PROG} {name} --help"],
+                _flag_help_lines(name),
             )
         if token.startswith("-") and token != "-":
             raise usage_error(
                 f"Unknown flag {token} for {name}.",
-                [f"{PROG} {name} --help"],
+                _flag_help_lines(name),
             )
         positionals.append(token)
         i += 1
@@ -216,21 +174,48 @@ def main(
                     ParsedCommand("tui", (), {}, frozenset()),
                     is_tty=is_tty,
                 )
-            return cmd_board(ParsedCommand("board", (), {}, frozenset()))
+            return cmd_home()
 
         first = args[0]
+        rest = args[1:]
+        if first in _VERSION_FLAGS:
+            if rest:
+                raise usage_error(
+                    f"{first} takes no further arguments.",
+                    [f"Run {PROG} {first} on its own, or run {PROG} --help."],
+                )
+            sys.stdout.write(f"{VERSION}\n")
+            sys.stdout.flush()
+            return int(ExitCode.OK)
+
         if first in _HELP_FLAGS:
+            if rest:
+                raise usage_error(
+                    f"{first} takes no further arguments.",
+                    [f"Run {PROG} --help on its own, or {PROG} <command> --help."],
+                )
             sys.stdout.write(_TOP_HELP)
             sys.stdout.flush()
             return int(ExitCode.OK)
 
-        if first not in _COMMAND_SPECS:
+        if first.startswith("-") and first != "-":
             raise usage_error(
-                f"Unknown command: {first!r}",
-                [f"{PROG} --help", f"{PROG} board", f"{PROG} tui"],
+                f"Unknown flag: {first}",
+                [
+                    f"Valid flags: {', '.join(_ROOT_FLAGS)}",
+                    f"Commands: {', '.join(COMMAND_SPECS)}",
+                ],
             )
 
-        rest = args[1:]
+        if first not in COMMAND_SPECS:
+            raise usage_error(
+                f"Unknown command: {first!r}",
+                [
+                    f"Valid commands: {', '.join(COMMAND_SPECS)}",
+                    f"{PROG} --help",
+                ],
+            )
+
         if any(tok in _HELP_FLAGS for tok in rest):
             sys.stdout.write(_SUBCOMMAND_HELP[first])
             sys.stdout.flush()
@@ -251,6 +236,10 @@ def main(
             return cmd_recurring(parsed)
         if first == "doctor":
             return cmd_doctor(parsed)
+        if first == "setup":
+            return cmd_setup(parsed)
+        if first == "context":
+            return cmd_context(parsed)
         if first == "tui":
             return cmd_tui(parsed, is_tty=is_tty)
 

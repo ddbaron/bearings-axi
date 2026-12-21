@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -9,6 +10,10 @@ from pathlib import Path
 
 PROG = "bearings-axi"
 DIST_NAME = "bearings-axi"
+DESCRIPTION = (
+    "Terminal Kanban TUI and AXI CLI for visualizing Firstmate projects, "
+    "tasks, and captain decisions."
+)
 
 FM_HOME_ENV = "FM_HOME"
 FM_ROOT_OVERRIDE_ENV = "FM_ROOT_OVERRIDE"
@@ -17,8 +22,18 @@ FM_DATA_OVERRIDE_ENV = "FM_DATA_OVERRIDE"
 DEFAULT_REFRESH_SECONDS = 60
 MIN_REFRESH_SECONDS = 15
 DEFAULT_TIMEOUT_SECONDS = 30.0
+DEFAULT_CONTEXT_TIMEOUT = 3.0
 DECISION_TIMEOUT_SECONDS = 15.0
 DETAIL_TIMEOUT_SECONDS = 10.0
+
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+MISSING_HOME_MESSAGE = "Firstmate home is not configured (set FM_HOME or pass --home PATH)."
+MISSING_HOME_HELP: tuple[str, ...] = (
+    "export FM_HOME=/path/to/firstmate",
+    f"{PROG} board --home /path/to/firstmate",
+    f"{PROG} doctor --home /path/to/firstmate",
+)
 
 MAX_DECISION_BYTES = 8192
 MAX_REPORT_BYTES = 262144
@@ -80,6 +95,13 @@ def usage_error(message: str, help_lines: str | tuple[str, ...] | list[str]) -> 
 
 def failure(message: str, help_lines: str | tuple[str, ...] | list[str]) -> CliError:
     return CliError(ExitCode.FAILURE, message, help_lines)
+
+
+class HomeNotConfiguredError(CliError):
+    """Raised when neither --home nor FM_HOME is configured."""
+
+    def __init__(self) -> None:
+        super().__init__(ExitCode.FAILURE, MISSING_HOME_MESSAGE, MISSING_HOME_HELP)
 
 
 @dataclass(frozen=True)
