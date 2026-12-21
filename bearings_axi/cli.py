@@ -33,9 +33,6 @@ _HELP_FLAGS = frozenset({"-h", "--help"})
 _VERSION_FLAGS = frozenset({"--version", "-v", "-V"})
 _ROOT_FLAGS = ("--help", "-h", "--version", "-v", "-V")
 
-_COMMAND_SPECS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    name: (spec.value_options, spec.switches) for name, spec in COMMAND_SPECS.items()
-}
 _USAGE: dict[str, str] = {name: spec.usage for name, spec in COMMAND_SPECS.items()}
 _SUBCOMMAND_HELP: dict[str, str] = {
     name: spec.format_help() for name, spec in COMMAND_SPECS.items()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from dataclasses import dataclass
 
 from ._version import VERSION
@@ -79,6 +80,15 @@ RECURRING_ALL_FIELDS: tuple[str, ...] = (
 RECURRING_EXTRA_FIELDS: tuple[str, ...] = tuple(
     field for field in RECURRING_ALL_FIELDS if field not in RECURRING_DEFAULT_FIELDS
 )
+
+
+def scope_flag_suffix(home_opt: str | None, fm_root_opt: str | None) -> str:
+    parts: list[str] = []
+    if home_opt:
+        parts.append(f"--home {shlex.quote(home_opt)}")
+    if fm_root_opt:
+        parts.append(f"--fm-root {shlex.quote(fm_root_opt)}")
+    return (" " + " ".join(parts)) if parts else ""
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import os
-import shlex
 import shutil
 import sys
 from collections.abc import Callable
@@ -15,6 +14,7 @@ from .board import (
     filter_board,
     sorted_projects_for_board,
 )
+from .context import context_document
 from .contracts import (
     DEFAULT_BODY_TRUNCATE_CHARS,
     DEFAULT_CONTEXT_TIMEOUT,
@@ -41,16 +41,18 @@ from .firstmate import (
     submit_answer,
     submit_defer,
 )
-from .hooks import context_document, executable_path, run_setup
 from .output import write_document
+from .paths import executable_path
 from .projects import load_projects
 from .recurring import load_recurring_jobs
+from .setup import run_setup
 from .specs import (
     BOARD_FIELDS,
     PROJECT_ALL_FIELDS,
     PROJECT_DEFAULT_FIELDS,
     RECURRING_ALL_FIELDS,
     RECURRING_DEFAULT_FIELDS,
+    scope_flag_suffix,
 )
 
 
@@ -114,15 +116,6 @@ def _parse_fields(
             [f"Valid --fields for {command_name}: {', '.join(valid_fields)}"],
         )
     return tuple(dict.fromkeys(parts))
-
-
-def _scope_suffix(home_opt: str | None, fm_root_opt: str | None) -> str:
-    parts: list[str] = []
-    if home_opt:
-        parts.append(f"--home {shlex.quote(home_opt)}")
-    if fm_root_opt:
-        parts.append(f"--fm-root {shlex.quote(fm_root_opt)}")
-    return (" " + " ".join(parts)) if parts else ""
 
 
 def _is_interactive_tty() -> bool:
@@ -269,7 +262,7 @@ def cmd_show(cmd: ParsedCommand) -> int:
         "body": body,
     }
     if body_truncated:
-        scope = _scope_suffix(home_opt, fm_root_opt)
+        scope = scope_flag_suffix(home_opt, fm_root_opt)
         doc["body_truncated"] = True
         doc["body_total_chars"] = body_total_chars
         doc["help"] = [f"bearings-axi show {task_id} --full{scope}"]
@@ -391,7 +384,7 @@ def cmd_projects(cmd: ParsedCommand) -> int:
         }
         rows.append({field: full_row[field] for field in selected_fields})
 
-    scope = _scope_suffix(home_opt, fm_root_opt)
+    scope = scope_flag_suffix(home_opt, fm_root_opt)
     doc: dict[str, object] = {
         "home": str(config.fm_home),
         "project_count": len(rows),
@@ -443,7 +436,7 @@ def cmd_recurring(cmd: ParsedCommand) -> int:
         }
         rows.append({field: full_row[field] for field in selected_fields})
 
-    scope = _scope_suffix(home_opt, fm_root_opt)
+    scope = scope_flag_suffix(home_opt, fm_root_opt)
     doc: dict[str, object] = {
         "home": str(config.fm_home),
         "job_count": len(rows),
@@ -557,7 +550,7 @@ def cmd_doctor(cmd: ParsedCommand) -> int:
     else:
         checks["reconcile_binding"] = "unbound"
 
-    scope = _scope_suffix(home_opt, fm_root_opt)
+    scope = scope_flag_suffix(home_opt, fm_root_opt)
     help_lines: list[str] = []
     if binding_checked and not bound:
         help_lines.append(f"fm-captain-hold.sh bind {RECONCILE_SOURCE_ID} --any-origin")

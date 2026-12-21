@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -239,7 +240,8 @@ def test_context_bounds_rows_summary_and_timeout(
     stub_home: StubHome,
     tmp_path: Path,
 ) -> None:
-    assert DEFAULT_CONTEXT_TIMEOUT < HOOK_OUTER_TIMEOUT_SECONDS
+    assert DEFAULT_CONTEXT_TIMEOUT < 5.0
+    assert HOOK_OUTER_TIMEOUT_SECONDS <= 5.0
     many_calls = [
         {
             "id": f"call-{idx}",
@@ -277,3 +279,83 @@ def test_context_bounds_rows_summary_and_timeout(
     assert len(calls) == MAX_CONTEXT_CAPTAINS_CALL
     assert doc["captains_call_omitted"] == 20 - MAX_CONTEXT_CAPTAINS_CALL
     assert all(len(row["summary"]) <= MAX_CONTEXT_SUMMARY_CHARS for row in calls)
+
+
+def test_context_fails_open_within_hook_budget_when_snapshot_hangs(
+    stub_home: StubHome,
+    tmp_path: Path,
+) -> None:
+    stub_home.configure(snapshot_delay=10.0)
+    started = time.monotonic()
+    doc = context_document({}, home_opt=str(stub_home.root), cwd=tmp_path)
+    elapsed = time.monotonic() - started
+    assert doc["configured"] is True
+    assert doc["ready"] is False
+    assert elapsed < 5.0
+
+
+def test_context_project_scope_resolves_task_metadata(
+    stub_home: StubHome,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stub_home.configure(
+        snapshot_fixture="real_shape_fleet.json",
+        task_list_fixture="real_shape_task_list.toon",
+    )
+    alpha_dir = tmp_path / "alpha-service"
+    alpha_dir.mkdir()
+    monkeypatch.chdir(alpha_dir)
+    rc_alpha = cli_main(["context", "--home", str(stub_home.root)])
+    assert rc_alpha == 0
+    dec_alpha = toon_format.decode(capsys.readouterr().out)
+    assert dec_alpha["scope"] == "project"
+    assert dec_alpha["project"] == "alpha-service"
+    assert dec_alpha["counts"]["captains_call"] == 1
+    assert dec_alpha["counts"]["charted_next"] == 1
+    assert [row["id"] for row in dec_alpha["captains_call"]] == ["call-alpha-1"]
+    assert any("--project alpha-service" in line for line in dec_alpha["help"])
+
+    beta_dir = tmp_path / "beta-cli"
+    beta_dir.mkdir()
+    monkeypatch.chdir(beta_dir)
+    rc_beta = cli_main(["context", "--home", str(stub_home.root)])
+    assert rc_beta == 0
+    dec_beta = toon_format.decode(capsys.readouterr().out)
+    assert dec_beta["scope"] == "project"
+    assert dec_beta["project"] == "beta-cli"
+    assert dec_beta["counts"]["captains_call"] == 2
+    assert dec_beta["counts"]["landed"] == 1
+
+
+def test_context_fails_open_on_malformed_contribution_counts(
+    stub_home: StubHome,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stub_home.configure(
+        snapshot_raw=json.dumps(
+            {
+                "schema": "fm-bearings.v1",
+                "home": "test-home/firstmate",
+                "generated": "2026-12-20T14:04:22Z",
+                "contributions": {"checked": "n/a", "known": 1},
+                "in_flight": [],
+                "decisions_open": [],
+                "landed": [],
+                "gates": [],
+                "secondmates": [],
+                "secondmate_reconcile": [],
+                "reports": [],
+                "recorded_prs": [],
+                "omitted": [],
+            }
+        )
+    )
+    rc = cli_main(["context", "--home", str(stub_home.root)])
+    assert rc == 0
+    dec = toon_format.decode(capsys.readouterr().out)
+    assert dec["configured"] is True
+    assert dec["ready"] is False
+    assert dec["status"]
+    assert dec["help"]
