@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ._version import VERSION
@@ -82,13 +83,17 @@ RECURRING_EXTRA_FIELDS: tuple[str, ...] = tuple(
 )
 
 
-def scope_flag_suffix(home_opt: str | None, fm_root_opt: str | None) -> str:
-    parts: list[str] = []
-    if home_opt:
-        parts.append(f"--home {shlex.quote(home_opt)}")
-    if fm_root_opt:
-        parts.append(f"--fm-root {shlex.quote(fm_root_opt)}")
+def flag_suffix(
+    pairs: Sequence[tuple[str, str | None]],
+    switches: Sequence[tuple[str, bool]] = (),
+) -> str:
+    parts = [f"--{name} {shlex.quote(val)}" for name, val in pairs if val]
+    parts.extend(f"--{name}" for name, enabled in switches if enabled)
     return (" " + " ".join(parts)) if parts else ""
+
+
+def scope_flag_suffix(home_opt: str | None, fm_root_opt: str | None) -> str:
+    return flag_suffix((("home", home_opt), ("fm-root", fm_root_opt)))
 
 
 @dataclass(frozen=True)

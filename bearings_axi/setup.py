@@ -38,9 +38,9 @@ _OPENCODE_PLUGIN = """\
 // https://opencode.ai/docs/build/plugins/server. It imports nothing from
 // @opencode/plugin, so OpenCode loads it without an install.
 //
-// Once per session it runs `bearings-axi context` and adds that compact
-// Firstmate board summary to the session's system instructions. A failed or
-// timed-out run adds nothing.
+// Once per session and working directory it runs `bearings-axi context` and
+// adds that compact Firstmate board summary to the session's system
+// instructions. A failed or timed-out run adds nothing.
 import { execFile } from "node:child_process"
 
 const command = __BEARINGS_AXI_COMMAND__
@@ -53,15 +53,28 @@ function readiness(cwd) {
   })
 }
 
+async function sessionDirectory(ctx, sessionID) {
+  try {
+    const session = await ctx.session.get({ sessionID })
+    const directory = session?.location?.directory
+    return typeof directory === "string" ? directory : ""
+  } catch {
+    return ""
+  }
+}
+
 export default {
   id: "bearings-axi",
   async setup(ctx) {
-    const sessions = new Map()
+    const readinessByLocation = new Map()
     await ctx.session.hook("context", async (event) => {
-      if (!sessions.has(event.sessionID)) {
-        sessions.set(event.sessionID, readiness(ctx.location.directory))
+      const directory = await sessionDirectory(ctx, event.sessionID)
+      if (!directory) return
+      const cacheKey = JSON.stringify([event.sessionID, directory])
+      if (!readinessByLocation.has(cacheKey)) {
+        readinessByLocation.set(cacheKey, readiness(directory))
       }
-      const text = await sessions.get(event.sessionID)
+      const text = await readinessByLocation.get(cacheKey)
       if (text) {
         event.system.push({ type: "text", text })
       }
@@ -81,11 +94,10 @@ class _FileSnapshot:
 
 
 def _portable_command(environ: Mapping[str, str]) -> str:
-    executable = Path(sys.argv[0]).absolute()
-    candidate = shutil.which(PROG, path=environ.get("PATH", os.defpath))
-    return (
-        PROG if candidate and Path(candidate).resolve() == executable.resolve() else str(executable)
-    )
+    raw = sys.argv[0]
+    if not os.path.isabs(raw):
+        raw = shutil.which(raw, path=environ.get("PATH", os.defpath)) or raw
+    return str(Path(raw).absolute())
 
 
 def _hook_command(environ: Mapping[str, str]) -> str:

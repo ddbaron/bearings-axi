@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as _dt
-import shlex
 from collections.abc import Mapping, Sequence
 
 from .contracts import (
@@ -23,7 +22,7 @@ from .contracts import (
     TaskMeta,
 )
 from .projects import normalize_repo_to_project
-from .specs import BOARD_DEFAULT_FIELDS_BY_COLUMN
+from .specs import BOARD_DEFAULT_FIELDS_BY_COLUMN, flag_suffix
 
 
 def _str(value: object) -> str:
@@ -576,15 +575,6 @@ def _project_card(card: Card, fields: Sequence[str]) -> dict[str, object]:
     return {field: _card_field_value(card, field) for field in fields}
 
 
-def _flag_suffix(
-    pairs: Sequence[tuple[str, str | None]],
-    switches: Sequence[tuple[str, bool]] = (),
-) -> str:
-    parts = [f"--{name} {shlex.quote(val)}" for name, val in pairs if val]
-    parts.extend(f"--{name}" for name, enabled in switches if enabled)
-    return (" " + " ".join(parts)) if parts else ""
-
-
 def _contextual_board_help(
     board: BoardView,
     *,
@@ -597,13 +587,13 @@ def _contextual_board_help(
     all_landed: bool = False,
     all_queued: bool = False,
 ) -> list[str]:
-    scope = _flag_suffix((("home", home_opt), ("fm-root", fm_root_opt)))
+    scope = flag_suffix((("home", home_opt), ("fm-root", fm_root_opt)))
     active_expansions = (
         ("all-decisions", all_decisions),
         ("all-landed", all_landed),
         ("all-queued", all_queued),
     )
-    board_flags = _flag_suffix(
+    board_flags = flag_suffix(
         (
             ("home", home_opt),
             ("fm-root", fm_root_opt),
@@ -613,7 +603,7 @@ def _contextual_board_help(
         ),
         active_expansions,
     )
-    reset_flags = _flag_suffix(
+    reset_flags = flag_suffix(
         (("home", home_opt), ("fm-root", fm_root_opt)),
         active_expansions,
     )

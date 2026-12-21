@@ -11,14 +11,16 @@ import pytest
 import toon_format
 
 from bearings_axi.cli import main as cli_main
-from bearings_axi.contracts import DEFAULT_CONTEXT_TIMEOUT, CliError
-from bearings_axi.hooks import (
-    HOOK_OUTER_TIMEOUT_SECONDS,
+from bearings_axi.context import (
     MAX_CONTEXT_CAPTAINS_CALL,
     MAX_CONTEXT_SUMMARY_CHARS,
+    context_document,
+)
+from bearings_axi.contracts import DEFAULT_CONTEXT_TIMEOUT, CliError
+from bearings_axi.setup import (
+    HOOK_OUTER_TIMEOUT_SECONDS,
     _read_snapshot,
     _write_text,
-    context_document,
 )
 
 from .conftest import StubHome

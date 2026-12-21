@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shlex
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -19,7 +18,7 @@ from .contracts import (
 from .firstmate import fetch_snapshot, fetch_task_metadata, resolve_home
 from .paths import display_path
 from .projects import load_projects
-from .specs import scope_flag_suffix
+from .specs import flag_suffix, scope_flag_suffix
 
 MAX_CONTEXT_CAPTAINS_CALL = 5
 MAX_CONTEXT_SUMMARY_CHARS = 120
@@ -164,7 +163,7 @@ def context_document(
         if omitted_calls > 0:
             doc["captains_call_omitted"] = omitted_calls
 
-        project_flag = f" --project {shlex.quote(matched_project)}" if matched_project else ""
+        project_flag = flag_suffix((("project", matched_project),)) if matched_project else ""
         actionable_calls = [c for c in shown_calls if is_local_actionable_card(c)]
         has_live_call = any(c.also_underway for c in actionable_calls)
         has_close_call = any(not c.also_underway for c in actionable_calls)
