@@ -10,7 +10,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import toon_format
 
+from bearings_axi._version import VERSION
 from bearings_axi.cli import main as cli_main
 
 
@@ -48,6 +50,81 @@ def test_setup_hooks_records_absolute_command_path(
     completed = subprocess.run(command, shell=True, cwd=run_dir, env=env, check=False)
     assert completed.returncode == 0
     assert marker.read_text(encoding="utf-8") == str(run_dir)
+
+
+def test_setup_hooks_refuses_disposable_environment_install(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    disposable_paths = (
+        tmp_path
+        / ".cache"
+        / "uv"
+        / "environments-v2"
+        / "bearings-axi-abc"
+        / "bin"
+        / "bearings-axi",
+        tmp_path / ".cache" / "pipx" / "run-abc" / "bin" / "bearings-axi",
+    )
+    for executable in disposable_paths:
+        _write_executable(executable, "#!/bin/sh\n")
+        monkeypatch.setattr("sys.argv", [str(executable)])
+        monkeypatch.setenv("PATH", str(executable.parent))
+        rc = cli_main(["setup", "hooks"])
+        assert rc == 1
+        decoded = toon_format.decode(capsys.readouterr().out)
+        assert "persistent install" in decoded["error"]
+        assert f"uv tool install bearings-axi=={VERSION}" in decoded["help"]
+        assert f"pipx install bearings-axi=={VERSION}" in decoded["help"]
+        assert not (tmp_path / ".claude" / "settings.json").exists()
+        assert not (tmp_path / ".codex" / "hooks.json").exists()
+        assert not (tmp_path / ".opencode" / "plugins" / "bearings-axi.js").exists()
+
+    rc_dry = cli_main(["setup", "hooks", "--dry-run"])
+    assert rc_dry == 0
+    dec_dry = toon_format.decode(capsys.readouterr().out)
+    assert dec_dry["would_change"] is True
+    assert dec_dry["changed"] is False
+    assert not (tmp_path / ".claude" / "settings.json").exists()
+
+    rc_status = cli_main(["setup", "hooks", "--status"])
+    assert rc_status == 0
+    dec_status = toon_format.decode(capsys.readouterr().out)
+    assert dec_status["claude_code"] == "missing"
+
+
+def test_setup_hooks_allows_uninstall_from_disposable_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    persistent = tmp_path / "venv" / "bin" / "bearings-axi"
+    _write_executable(persistent, "#!/bin/sh\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", [str(persistent)])
+    monkeypatch.setenv("PATH", str(persistent.parent))
+    rc_inst = cli_main(["setup", "hooks"])
+    assert rc_inst == 0
+    capsys.readouterr()
+    assert (tmp_path / ".claude" / "settings.json").exists()
+
+    disposable = (
+        tmp_path / ".cache" / "uv" / "environments-v2" / "bearings-axi-abc" / "bin" / "bearings-axi"
+    )
+    _write_executable(disposable, "#!/bin/sh\n")
+    monkeypatch.setattr("sys.argv", [str(disposable)])
+    monkeypatch.setenv("PATH", str(disposable.parent))
+    rc_un = cli_main(["setup", "hooks", "--uninstall"])
+    assert rc_un == 0
+    dec_un = toon_format.decode(capsys.readouterr().out)
+    assert dec_un["changed"] is True
+    claude_after = json.loads((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    codex_after = json.loads((tmp_path / ".codex" / "hooks.json").read_text(encoding="utf-8"))
+    assert not claude_after.get("hooks", {}).get("SessionStart")
+    assert not codex_after.get("hooks", {}).get("SessionStart")
+    assert not (tmp_path / ".opencode" / "plugins" / "bearings-axi.js").exists()
 
 
 def test_opencode_plugin_uses_session_location_and_location_cache(

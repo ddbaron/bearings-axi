@@ -17,7 +17,7 @@ uvx bearings-axi==0.1.1 board
 
 ## Readiness and ambient context
 
-If the session includes a `bearings-axi context` block, read its `ready`, `scope`, and `counts` fields before running additional queries. When needed, run `bearings-axi context` for a compact, directory-aware, bounded, read-only Firstmate summary. The optional `bearings-axi setup hooks` command enables this context in Claude Code, Codex, and OpenCode. Set up hooks only on explicit user request.
+If the session includes a `bearings-axi context` block, read its `ready`, `scope`, and `counts` fields before running additional queries. When needed, run `bearings-axi context` for a compact, directory-aware, bounded, read-only Firstmate summary. The optional `bearings-axi setup hooks` command enables this context in Claude Code, Codex, and OpenCode. Set up hooks only on explicit user request. Installing hooks requires a persistent install (`uv tool install bearings-axi==0.1.1` or `pipx install bearings-axi==0.1.1`); install from `uvx`/`pipx run` is refused because those environments are disposable, while `--status`, `--dry-run`, and `--uninstall` still work from any install.
 
 ```sh
 bearings-axi --version

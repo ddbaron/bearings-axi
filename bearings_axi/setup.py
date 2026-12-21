@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from ._version import VERSION
 from .contracts import (
     PROG,
     CliError,
@@ -93,11 +94,77 @@ class _FileSnapshot:
     content: str | None = None
 
 
-def _portable_command(environ: Mapping[str, str]) -> str:
+def _command_path(environ: Mapping[str, str]) -> Path:
     raw = sys.argv[0]
     if not os.path.isabs(raw):
         raw = shutil.which(raw, path=environ.get("PATH", os.defpath)) or raw
-    return str(Path(raw).absolute())
+    return Path(raw).absolute()
+
+
+def _portable_command(environ: Mapping[str, str]) -> str:
+    return str(_command_path(environ))
+
+
+def _normalized_path(raw: str | Path) -> Path | None:
+    try:
+        return Path(raw).expanduser().resolve()
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _is_disposable_environment(executable: Path, environ: Mapping[str, str]) -> bool:
+    candidates = [executable]
+    resolved = _normalized_path(executable)
+    if resolved is not None and resolved != executable:
+        candidates.append(resolved)
+
+    cache_roots: list[Path] = []
+    for raw in (environ.get("UV_CACHE_DIR"), environ.get("PIPX_VENV_CACHEDIR")):
+        if raw:
+            root = _normalized_path(raw)
+            if root is not None:
+                cache_roots.append(root)
+    home_raw = environ.get("HOME")
+    home = _normalized_path(home_raw if home_raw else Path.home())
+    pipx_home_raw = environ.get("PIPX_HOME")
+    if pipx_home_raw:
+        pipx_home = _normalized_path(pipx_home_raw)
+        if pipx_home is not None:
+            cache_roots.append(pipx_home / ".cache")
+    if home is not None:
+        cache_roots.extend(
+            (
+                home / ".cache" / "uv",
+                home / "Library" / "Caches" / "uv",
+                home / ".cache" / "pipx",
+                home / "Library" / "Caches" / "pipx",
+            )
+        )
+    xdg_cache_raw = environ.get("XDG_CACHE_HOME")
+    if xdg_cache_raw:
+        xdg_cache = _normalized_path(xdg_cache_raw)
+        if xdg_cache is not None:
+            cache_roots.extend((xdg_cache / "uv", xdg_cache / "pipx"))
+
+    for candidate in candidates:
+        normalized = _normalized_path(candidate)
+        if normalized is None:
+            normalized = candidate.absolute()
+        if any(normalized == root or normalized.is_relative_to(root) for root in cache_roots):
+            return True
+        parts = [part.lower() for part in normalized.parts]
+        for part in parts:
+            if part.startswith(("environments-v", "archive-v")):
+                return True
+            if "cache" in part and ("uv" in part or "pipx" in part):
+                return True
+            if part in {"uvx", "pipx-run"} or part.startswith(("uvx-", "pipx-run-")):
+                return True
+        if any("cache" in part for part in parts) and any(
+            part in {"uv", "pipx", "uvx"} for part in parts
+        ):
+            return True
+    return False
 
 
 def _hook_command(environ: Mapping[str, str]) -> str:
@@ -315,6 +382,24 @@ def run_setup(
 
     user = "user" in switches
     scope = "--user" if user else "--project"
+    action = (
+        "status" if "status" in switches else "uninstall" if "uninstall" in switches else "install"
+    )
+    dry_run = "dry-run" in switches
+    if (
+        action == "install"
+        and not dry_run
+        and _is_disposable_environment(_command_path(environ), environ)
+    ):
+        raise failure(
+            f"{PROG} setup hooks requires a persistent install, not a disposable "
+            "uvx or pipx-run environment.",
+            [
+                f"uv tool install bearings-axi=={VERSION}",
+                f"pipx install bearings-axi=={VERSION}",
+                f"{PROG} setup hooks {scope}",
+            ],
+        )
     root = Path.home() if user else Path.cwd()
     codex_home = environ.get("CODEX_HOME") if user else None
     codex_dir = Path(codex_home).expanduser() if codex_home else root / ".codex"
@@ -335,10 +420,6 @@ def run_setup(
         "codex": codex_dir / "hooks.json",
         "opencode": opencode_dir / "plugins" / _PLUGIN_FILE,
     }
-    action = (
-        "status" if "status" in switches else "uninstall" if "uninstall" in switches else "install"
-    )
-    dry_run = "dry-run" in switches
     desired = {
         "matcher": _MATCHER,
         "hooks": [

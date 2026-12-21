@@ -42,7 +42,7 @@ or with `pipx`:
 pipx install 'git+https://github.com/ddbaron/bearings-axi@v0.1.1'
 ```
 
-Or run without a global install using `uvx`:
+Or run one-off commands without a global install using `uvx`:
 
 ```sh
 uvx bearings-axi==0.1.1 board
@@ -59,6 +59,8 @@ pip install -e .
 You can give your agent Firstmate context in either of two complementary ways (you only need one, or use both):
 
 ### 1. Session-start hooks (recommended for ambient context)
+
+`setup hooks` requires a persistent install (for example `uv tool install bearings-axi==0.1.1`, `pipx install bearings-axi==0.1.1`, or a local editable install). Install attempts from disposable `uvx` or `pipx run` environments are refused with a structured error; `--status`, `--dry-run`, and `--uninstall` still work from any install.
 
 Run from your project root to opt in for the current project, or add `--user` for user-level settings:
 

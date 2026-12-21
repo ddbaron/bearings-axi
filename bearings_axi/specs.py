@@ -281,6 +281,7 @@ COMMAND_SPECS: dict[str, CommandSpec] = {
         summary="Opt in to session-start context hooks/plugins",
         description=(
             "Opt in to SessionStart ambient context for Claude Code, Codex, and OpenCode.\n"
+            "Requires a persistent install; disposable uvx/pipx-run installs are refused.\n"
             "Defaults to --project scope (current directory). Use --user for user-level config.\n"
             "Idempotent: rerun to repair a moved executable path; "
             "--dry-run previews without writing.\n"
