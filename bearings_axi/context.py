@@ -121,7 +121,13 @@ def context_document(
     home = display_path(config.fm_home)
     started = time.monotonic()
     try:
-        snapshot = fetch_snapshot(config, timeout=timeout)
+        snapshot = fetch_snapshot(
+            config,
+            all_decisions=True,
+            all_landed=True,
+            all_queued=True,
+            timeout=timeout,
+        )
         projects = load_projects(config.data_dir)
         remaining = timeout - (time.monotonic() - started)
         task_meta = fetch_task_metadata(config, timeout=remaining) if remaining > 0 else {}

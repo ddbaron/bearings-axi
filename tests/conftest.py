@@ -71,6 +71,11 @@ if rc != 0:
     raise SystemExit(rc)
 
 raw = ctrl.get("snapshot_raw")
+flags = set(sys.argv[1:])
+if not {"--all-decisions", "--all-landed", "--all-queued"} <= flags:
+    truncated = ctrl.get("snapshot_truncated_raw")
+    if truncated is not None:
+        raw = truncated
 if raw is not None:
     sys.stdout.write(str(raw))
     raise SystemExit(0)

@@ -60,6 +60,7 @@ _VERIFIED_SKIPPED_NOOP_REASONS = frozenset(
     {
         "already closed",
         "already answered",
+        "already released",
         "not held for the captain",
     }
 )
@@ -691,9 +692,10 @@ def _is_verified_skipped_noop(line: str, task_id: str, rc: int) -> bool:
     """Accept `skipped:` as exit-0 no-op only when verified against Firstmate's contract.
 
     `fm-captain-hold.sh answers` prints `skipped: <id> (<reason>)` and exits 1 for both
-    already-settled tasks (`already closed`, `not held for the captain`) and real failures
-    (absent id, missing option words, failed write). Only verified idempotent no-op states
-    (or an explicit exit-0 `skipped:` line) are treated as success.
+    already-settled tasks (`already closed`, `already answered`, `already released`,
+    `not held for the captain`) and real failures (absent id, missing option words,
+    failed write). Only verified idempotent no-op states (or an explicit exit-0 `skipped:`
+    line) are treated as success.
     """
     if not line.startswith("skipped:"):
         return False

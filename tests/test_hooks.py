@@ -329,6 +329,93 @@ def test_context_project_scope_resolves_task_metadata(
     assert dec_beta["counts"]["landed"] == 1
 
 
+def test_context_expands_truncated_surfaces_for_project_and_fleet_counts(
+    stub_home: StubHome,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    full_snapshot = {
+        "schema": "fm-bearings.v1",
+        "home": "test-home/firstmate",
+        "generated": "2026-12-20T14:04:22Z",
+        "contributions": {"checked": 0, "known": 0, "captain": []},
+        "decisions_open": [
+            {
+                "id": "call-alpha-1",
+                "key": "call-alpha-1",
+                "verb": "decide",
+                "summary": "Confirm alpha rollout window",
+                "owner": "(main)",
+            }
+        ],
+        "in_flight": [],
+        "gates": [
+            {
+                "id": "gate-alpha-1",
+                "title": "Queued alpha migration",
+                "owner": "(main)",
+                "reason": "queued",
+                "filed": "2026-12-17",
+            }
+        ],
+        "landed": [
+            {
+                "id": "landed-alpha-1",
+                "what": "Landed alpha parser",
+                "artifact": "local main",
+                "owner": "(main)",
+            }
+        ],
+        "secondmates": [],
+        "secondmate_reconcile": [],
+        "reports": [],
+        "recorded_prs": [],
+        "omitted": [],
+    }
+    truncated_snapshot = {
+        **full_snapshot,
+        "decisions_open": [],
+        "gates": [],
+        "landed": [],
+        "omitted": [
+            {"surface": "decisions_open showing 0 of 1", "reveal": "--all-decisions"},
+            {"surface": "charted_next showing 0 of 1", "reveal": "--all-queued"},
+            {"surface": "landed showing 0 of 1", "reveal": "--all-landed"},
+        ],
+    }
+    task_list_text = (
+        "count: 3 of 3 total\n"
+        "tasks[3]{id,state,kind,repo,title,created,closed}:\n"
+        '  call-alpha-1,held,ship,alpha-service,"Confirm alpha rollout window",2026-12-19,"-"\n'
+        '  gate-alpha-1,queued,ship,alpha-service,"Queued alpha migration",2026-12-17,"-"\n'
+        '  landed-alpha-1,done,ship,alpha-service,"Landed alpha parser",2026-12-14,2026-12-20\n'
+        "help[2]:\n"
+        "  - tasks-axi show <id>\n"
+        "  - tasks-axi list --state in_flight\n"
+    )
+    stub_home.configure(
+        snapshot_raw=json.dumps(full_snapshot),
+        snapshot_truncated_raw=json.dumps(truncated_snapshot),
+        task_list_text=task_list_text,
+    )
+    alpha_dir = tmp_path / "alpha-service"
+    alpha_dir.mkdir()
+    monkeypatch.chdir(alpha_dir)
+    rc = cli_main(["context", "--home", str(stub_home.root)])
+    assert rc == 0
+    dec = toon_format.decode(capsys.readouterr().out)
+    assert dec["scope"] == "project"
+    assert dec["project"] == "alpha-service"
+    assert dec["counts"]["captains_call"] == 1
+    assert dec["counts"]["charted_next"] == 1
+    assert dec["counts"]["landed"] == 1
+    assert dec["fleet_counts"]["captains_call"] == 1
+    assert dec["fleet_counts"]["charted_next"] == 1
+    assert dec["fleet_counts"]["landed"] == 1
+    assert [row["id"] for row in dec["captains_call"]] == ["call-alpha-1"]
+
+
 def test_context_fails_open_on_malformed_contribution_counts(
     stub_home: StubHome,
     capsys: pytest.CaptureFixture[str],

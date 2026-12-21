@@ -369,6 +369,31 @@ def test_decide_defer_projects_and_doctor(
     assert rc_doc in (0, 1)  # depends only on whether tasks-axi is on PATH in CI
 
 
+def test_decide_release_already_released_is_skipped_noop(
+    stub_home: StubHome, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stub_home.configure(
+        hold_rc=1,
+        hold_stdout="skipped: call-underway-1 (already released)",
+    )
+    rc = cli_main(
+        [
+            "decide",
+            "call-underway-1",
+            "--answer",
+            "Proceed with rollout",
+            "--release",
+            "--home",
+            str(stub_home.root),
+        ]
+    )
+    assert rc == 0
+    dec = toon_format.decode(capsys.readouterr().out)
+    assert dec["status"] == "skipped"
+    assert dec["action"] == "release"
+    assert dec["message"] == "skipped: call-underway-1 (already released)"
+
+
 def test_projects_command_sorts_by_latest_activity_with_real_snapshot_shape(
     stub_home: StubHome, capsys: pytest.CaptureFixture[str]
 ) -> None:
