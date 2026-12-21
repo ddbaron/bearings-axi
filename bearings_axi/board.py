@@ -38,6 +38,15 @@ def _list_of_dicts(raw: object) -> list[dict[str, object]]:
     return [item for item in raw if isinstance(item, dict)]
 
 
+def _safe_int(value: object) -> int:
+    if value is None:
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 _ACTIVITY_TIMESTAMP_KEYS = (
     "updated_at",
     "updated",
@@ -159,8 +168,8 @@ def build_board(
     contrib_raw = snapshot.get("contributions")
     contrib = contrib_raw if isinstance(contrib_raw, Mapping) else {}
     proven_clear = bool(contrib.get("proven_clear", False))
-    contrib_checked = int(contrib.get("checked", 0) or 0)
-    contrib_known = int(contrib.get("known", 0) or 0)
+    contrib_checked = _safe_int(contrib.get("checked", 0))
+    contrib_known = _safe_int(contrib.get("known", 0))
 
     # First pass: collect underway ids & repos so we can cross-badge held underway tasks
     in_flight_rows = _list_of_dicts(snapshot.get("in_flight"))

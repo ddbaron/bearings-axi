@@ -17,6 +17,44 @@ from bearings_axi.specs import COMMAND_SPECS, render_skill_cli_reference  # noqa
 GENERATED_START = "<!-- generated:cli:start -->"
 GENERATED_END = "<!-- generated:cli:end -->"
 
+_VERSION_PIN_RE = re.compile(r"(?<![A-Za-z0-9._-])bearings-axi==([^\s`'\"<>(),;]+)")
+_GITHUB_REF_RE = re.compile(r"github\.com/ddbaron/bearings-axi@([^\s`'\"<>(),;]+)")
+_SKILL_REF_RE = re.compile(r"github\.com/ddbaron/bearings-axi/tree/([^\s`'\"<>(),;/]+)")
+_TAG_RE = re.compile(
+    r"(?<![A-Za-z0-9._@/-])"
+    r"(v[0-9]+(?:\.[0-9A-Za-z]+)+(?:[-+._][0-9A-Za-z]+)*)"
+    r"(?![A-Za-z0-9._+-])"
+)
+
+
+def _contains_pinned(text: str, form: str) -> bool:
+    pattern = rf"(?<![A-Za-z0-9._-]){re.escape(form)}(?![A-Za-z0-9._+-])"
+    return re.search(pattern, text) is not None
+
+
+def _version_pin_errors(text: str, label: str) -> list[str]:
+    errors: list[str] = []
+    expected_tag = f"v{VERSION}"
+    for match in _VERSION_PIN_RE.finditer(text):
+        pinned = match.group(1)
+        if pinned != VERSION:
+            errors.append(
+                f"{label} pins `bearings-axi=={pinned}`; expected `bearings-axi=={VERSION}`."
+            )
+    for match in _GITHUB_REF_RE.finditer(text):
+        ref = match.group(1)
+        if ref != expected_tag:
+            errors.append(f"{label} pins GitHub ref `{ref}`; expected `{expected_tag}`.")
+    for match in _SKILL_REF_RE.finditer(text):
+        ref = match.group(1)
+        if ref != expected_tag:
+            errors.append(f"{label} pins skill URL ref `{ref}`; expected `{expected_tag}`.")
+    for match in _TAG_RE.finditer(text):
+        tag = match.group(1)
+        if tag != expected_tag:
+            errors.append(f"{label} references version tag `{tag}`; expected `{expected_tag}`.")
+    return errors
+
 
 def _extract_generated_block(text: str) -> str | None:
     start_idx = text.find(GENERATED_START)
@@ -83,12 +121,13 @@ def check_drift(repo_root: Path = REPO_ROOT) -> list[str]:
 
     # 3. SKILL.md must pin non-global-install uvx form to VERSION and avoid unpinned uvx
     expected_uvx = f"uvx bearings-axi=={VERSION}"
-    if expected_uvx not in skill_text:
+    if not _contains_pinned(skill_text, expected_uvx):
         errors.append(f"SKILL.md is missing pinned `{expected_uvx}` command form.")
     if re.search(r"\buvx\s+bearings-axi(?!==)", skill_text):
         errors.append(
             f"SKILL.md contains an unpinned `uvx bearings-axi` command (pin to `{expected_uvx}`)."
         )
+    errors.extend(_version_pin_errors(skill_text, "SKILL.md"))
 
     # 4. SKILL.md must not describe prefixed 'bearings-axi <version>' output
     if "bearings-axi <version>" in skill_text:
@@ -112,20 +151,21 @@ def check_drift(repo_root: Path = REPO_ROOT) -> list[str]:
     expected_skill = (
         f"https://github.com/ddbaron/bearings-axi/tree/{expected_tag}/.agents/skills/bearings-axi"
     )
-    if expected_uv_tool not in readme_text:
+    if not _contains_pinned(readme_text, expected_uv_tool):
         errors.append(f"README.md is missing pinned `{expected_uv_tool}`.")
-    if expected_pipx not in readme_text:
+    if not _contains_pinned(readme_text, expected_pipx):
         errors.append(f"README.md is missing pinned `{expected_pipx}`.")
-    if expected_git not in readme_text:
+    if not _contains_pinned(readme_text, expected_git):
         errors.append(f"README.md is missing pinned GitHub install `{expected_git}`.")
-    if expected_skill not in readme_text:
+    if not _contains_pinned(readme_text, expected_skill):
         errors.append(f"README.md is missing pinned skill install `{expected_skill}`.")
-    if expected_uvx not in readme_text:
+    if not _contains_pinned(readme_text, expected_uvx):
         errors.append(f"README.md is missing pinned `{expected_uvx}` example.")
     if re.search(r"\b(?:uv tool install|pipx install|uvx)\s+bearings-axi(?!==)", readme_text):
         errors.append(
             f"README.md contains an unpinned install command (pin to `bearings-axi=={VERSION}`)."
         )
+    errors.extend(_version_pin_errors(readme_text, "README.md"))
 
     return errors
 

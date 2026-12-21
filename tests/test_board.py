@@ -88,6 +88,28 @@ def test_empty_fleet_proven_clear_vs_unclear() -> None:
     )
 
 
+def test_build_board_normalizes_malformed_contribution_counts() -> None:
+    board = build_board(
+        {
+            "schema": "fm-bearings.v1",
+            "home": "test-home/firstmate",
+            "generated": "2026-12-20T14:04:22Z",
+            "contributions": {"checked": "n/a", "known": {"bad": 1}},
+            "decisions_open": [],
+            "in_flight": [],
+            "gates": [],
+            "landed": [],
+            "secondmates": [],
+            "secondmate_reconcile": [],
+            "reports": [],
+            "recorded_prs": [],
+            "omitted": [],
+        }
+    )
+    assert board.contributions_checked == 0
+    assert board.contributions_known == 0
+
+
 def test_filtered_boards_use_filtered_empty_state_not_fleet_status() -> None:
     board = build_board(load_fixture_json("active_fleet.json"), _sample_projects())
 

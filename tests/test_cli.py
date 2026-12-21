@@ -369,6 +369,48 @@ def test_decide_defer_projects_and_doctor(
     assert rc_doc in (0, 1)  # depends only on whether tasks-axi is on PATH in CI
 
 
+def test_malformed_contribution_counts_do_not_crash_board_callers(
+    stub_home: StubHome,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stub_home.configure(
+        snapshot_raw=json.dumps(
+            {
+                "schema": "fm-bearings.v1",
+                "home": "test-home/firstmate",
+                "generated": "2026-12-20T14:04:22Z",
+                "contributions": {"checked": "n/a", "known": 1},
+                "decisions_open": [],
+                "in_flight": [],
+                "gates": [],
+                "landed": [],
+                "secondmates": [],
+                "secondmate_reconcile": [],
+                "reports": [],
+                "recorded_prs": [],
+                "omitted": [],
+            }
+        )
+    )
+    rc_board = cli_main(["board", "--home", str(stub_home.root), "--json"])
+    assert rc_board == 0
+    board_doc = json.loads(capsys.readouterr().out)
+    assert board_doc["counts"]["captains_call"] == 0
+
+    monkeypatch.setenv("FM_HOME", str(stub_home.root))
+    rc_home = cli_main([], is_tty=lambda: False)
+    assert rc_home == 0
+    home_doc = toon_format.decode(capsys.readouterr().out)
+    assert home_doc["home"] == "test-home/firstmate"
+    assert home_doc["counts"]["captains_call"] == 0
+
+    rc_projects = cli_main(["projects", "--home", str(stub_home.root)])
+    assert rc_projects == 0
+    projects_doc = toon_format.decode(capsys.readouterr().out)
+    assert "snapshot_warning" not in projects_doc
+
+
 def test_decide_release_already_released_is_skipped_noop(
     stub_home: StubHome, capsys: pytest.CaptureFixture[str]
 ) -> None:

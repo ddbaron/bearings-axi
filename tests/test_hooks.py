@@ -416,7 +416,7 @@ def test_context_expands_truncated_surfaces_for_project_and_fleet_counts(
     assert [row["id"] for row in dec["captains_call"]] == ["call-alpha-1"]
 
 
-def test_context_fails_open_on_malformed_contribution_counts(
+def test_context_normalizes_malformed_contribution_counts(
     stub_home: StubHome,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -443,6 +443,5 @@ def test_context_fails_open_on_malformed_contribution_counts(
     assert rc == 0
     dec = toon_format.decode(capsys.readouterr().out)
     assert dec["configured"] is True
-    assert dec["ready"] is False
-    assert dec["status"]
-    assert dec["help"]
+    assert dec["ready"] is True
+    assert dec["counts"]["captains_call"] == 0
