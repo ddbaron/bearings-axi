@@ -374,3 +374,39 @@ def test_sorted_projects_within_tier_tiebreak_and_row_truncation() -> None:
 
     very_narrow = format_project_row(busy, name_width=16, max_width=18)
     assert very_narrow == "tp_reporting_mcp"
+
+
+def test_format_project_row_adds_truncated_description_second_line() -> None:
+    project = ProjectEntry(
+        name="orchard-ui",
+        mode="no-mistakes",
+        raw_mode="no-mistakes",
+        yolo=False,
+        branch_prefix="fm/",
+        forge="none",
+        pr="auto",
+        description="A fictional [dashboard] for orchard schedules with extra words",
+    )
+    summary = ProjectBoardSummary(project=project, underway=2)
+    row = format_project_row(summary, name_width=12, max_width=32)
+    lines = row.splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith("orchard-ui")
+    assert "2 underway" in lines[0]
+    assert lines[1].startswith("A fictional [dashboard]")
+    assert lines[1].endswith("…")
+    assert len(lines[1]) <= 32
+
+    no_description = ProjectEntry(
+        name="quiet-cli",
+        mode="local-only",
+        raw_mode="local-only",
+        yolo=False,
+        branch_prefix="fm/",
+        forge="none",
+        pr="auto",
+        description="",
+    )
+    assert (
+        format_project_row(ProjectBoardSummary(project=no_description), max_width=32) == "quiet-cli"
+    )

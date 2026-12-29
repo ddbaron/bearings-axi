@@ -13,7 +13,7 @@ Terminal Kanban TUI and AXI-compliant CLI for visualizing [Firstmate](https://gi
   4. **Recently Landed** (`landed` completions across homes)
 - **Adaptive CLI / TUI:** Bare `bearings-axi` launches the interactive Textual TUI on a TTY and prints a compact TOON home view (with `bin`, `description`, live board or calm unconfigured status, and contextual `help`) when piped or non-TTY. `bearings-axi board` always prints TOON; `bearings-axi tui` always opens the TUI (exit `2` when not a TTY).
 - **Safe Decision Routing:** Records captain answers, deferrals (`Defer --until YYYY-MM-DD`), and optional reconcile requests (`Request Reconcile` when `bearings-tui` is bound) exclusively through `bin/fm-captain-hold.sh`. In the TUI, the unified Answer button automatically releases live or `in_flight` work items so work resumes and closes decision-only tasks; CLI `bearings-axi decide` requires `--release` to release live work and otherwise records a close. Verified idempotent no-ops from `fm-captain-hold.sh` (already closed, answered, released, or not held for the captain) return `status: skipped` with exit `0`, while genuine refusals or write failures exit `1`.
-- **Projects & Recurring Views:** `p` opens the Projects drawer/picker ordered by Kanban urgency tier with per-status breakdowns (`bearings-axi projects`). `R` opens the read-only Recurring jobs view backed by `data/recurring.toml`, showing relative last activity and opening job notes, source, and bounded report contents on `Enter` (`bearings-axi recurring`). Both commands default to 4 compact fields and support `--fields` for additional columns.
+- **Projects & Recurring Views:** `p` opens the Projects drawer/picker ordered by Kanban urgency tier with per-status breakdowns and project descriptions from `data/projects.md` (`bearings-axi projects`). Opened card details and `bearings-axi show <id>` also show the registered project's description beside its name, as plain text; unregistered, unassigned, or description-less projects show just the name. `R` opens the read-only Recurring jobs view backed by `data/recurring.toml`, showing relative last activity and opening job notes, source, and bounded report contents on `Enter` (`bearings-axi recurring`). Both commands default to 4 compact fields and support `--fields` for additional columns.
 - **Non-Interference Guarantee:** Never acquires `state/.lock`, never touches `state/.wake-queue`, watchers, worker inboxes, or `data/backlog.md`. Single-flight background auto-refresh (default 60s, `--refresh 0` to disable, min 15s) retains the last-good board on refresh failure and cleans up subprocess groups on timeout or exit.
 
 ## Install
@@ -21,31 +21,31 @@ Terminal Kanban TUI and AXI-compliant CLI for visualizing [Firstmate](https://gi
 Install with `uv` or `pipx` (Python 3.11+ required). Stable releases are published to [PyPI](https://pypi.org/project/bearings-axi/):
 
 ```sh
-uv tool install bearings-axi==0.1.1
+uv tool install bearings-axi==0.1.2
 ```
 
 or with `pipx`:
 
 ```sh
-pipx install bearings-axi==0.1.1
+pipx install bearings-axi==0.1.2
 ```
 
-Or install the pinned `v0.1.1` release directly from GitHub:
+Or install the pinned `v0.1.2` release directly from GitHub:
 
 ```sh
-uv tool install 'git+https://github.com/ddbaron/bearings-axi@v0.1.1'
+uv tool install 'git+https://github.com/ddbaron/bearings-axi@v0.1.2'
 ```
 
 or with `pipx`:
 
 ```sh
-pipx install 'git+https://github.com/ddbaron/bearings-axi@v0.1.1'
+pipx install 'git+https://github.com/ddbaron/bearings-axi@v0.1.2'
 ```
 
 Or run one-off commands without a global install using `uvx`:
 
 ```sh
-uvx bearings-axi==0.1.1 board
+uvx bearings-axi==0.1.2 board
 ```
 
 For local development:
@@ -60,7 +60,7 @@ You can give your agent Firstmate context in either of two complementary ways (y
 
 ### 1. Session-start hooks (recommended for ambient context)
 
-`setup hooks` requires a persistent install (for example `uv tool install bearings-axi==0.1.1`, `pipx install bearings-axi==0.1.1`, or a local editable install). Install attempts from disposable `uvx` or `pipx run` environments are refused with a structured error; `--status`, `--dry-run`, and `--uninstall` still work from any install.
+`setup hooks` requires a persistent install (for example `uv tool install bearings-axi==0.1.2`, `pipx install bearings-axi==0.1.2`, or a local editable install). Install attempts from disposable `uvx` or `pipx run` environments are refused with a structured error; `--status`, `--dry-run`, and `--uninstall` still work from any install.
 
 Run from your project root to opt in for the current project, or add `--user` for user-level settings:
 
@@ -79,10 +79,10 @@ The opt-in installer registers only the `bearings-axi` integration: a `SessionSt
 
 ### 2. On-demand Agent Skill (lower per-session overhead)
 
-Install the bundled skill at [`.agents/skills/bearings-axi/SKILL.md`](.agents/skills/bearings-axi/SKILL.md) pinned to `v0.1.1`:
+Install the bundled skill at [`.agents/skills/bearings-axi/SKILL.md`](.agents/skills/bearings-axi/SKILL.md) pinned to `v0.1.2`:
 
 ```sh
-npx skills add https://github.com/ddbaron/bearings-axi/tree/v0.1.1/.agents/skills/bearings-axi --skill bearings-axi
+npx skills add https://github.com/ddbaron/bearings-axi/tree/v0.1.2/.agents/skills/bearings-axi --skill bearings-axi
 ```
 
 ## Quick Start

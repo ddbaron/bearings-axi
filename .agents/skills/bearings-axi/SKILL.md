@@ -10,14 +10,14 @@ Use `bearings-axi` from the shell to inspect a Firstmate fleet's Kanban board, r
 If `bearings-axi` is not installed globally on `PATH`, run any command below with pinned `uvx`:
 
 ```sh
-uvx bearings-axi==0.1.1 --version
-uvx bearings-axi==0.1.1 doctor
-uvx bearings-axi==0.1.1 board
+uvx bearings-axi==0.1.2 --version
+uvx bearings-axi==0.1.2 doctor
+uvx bearings-axi==0.1.2 board
 ```
 
 ## Readiness and ambient context
 
-If the session includes a `bearings-axi context` block, read its `ready`, `scope`, and `counts` fields before running additional queries. When needed, run `bearings-axi context` for a compact, directory-aware, bounded, read-only Firstmate summary. The optional `bearings-axi setup hooks` command enables this context in Claude Code, Codex, and OpenCode. Set up hooks only on explicit user request. Installing hooks requires a persistent install (`uv tool install bearings-axi==0.1.1` or `pipx install bearings-axi==0.1.1`); install from `uvx`/`pipx run` is refused because those environments are disposable, while `--status`, `--dry-run`, and `--uninstall` still work from any install.
+If the session includes a `bearings-axi context` block, read its `ready`, `scope`, and `counts` fields before running additional queries. When needed, run `bearings-axi context` for a compact, directory-aware, bounded, read-only Firstmate summary. The optional `bearings-axi setup hooks` command enables this context in Claude Code, Codex, and OpenCode. Set up hooks only on explicit user request. Installing hooks requires a persistent install (`uv tool install bearings-axi==0.1.2` or `pipx install bearings-axi==0.1.2`); install from `uvx`/`pipx run` is refused because those environments are disposable, while `--status`, `--dry-run`, and `--uninstall` still work from any install.
 
 ```sh
 bearings-axi --version
@@ -46,12 +46,15 @@ bearings-axi setup hooks [--project | --user] [--status | --uninstall] [--dry-ru
 bearings-axi tui [--home PATH] [--fm-root PATH] [--project NAME] [--refresh SECONDS] [--timeout SECONDS] [--all-decisions]
 ```
 
-- Version: `0.1.1` (`--version`, `-v`, `-V` print bare `0.1.1`).
+- Version: `0.1.2` (`--version`, `-v`, `-V` print bare `0.1.2`).
 - `projects` defaults to 4 fields (`name,status,latest_activity,mode`); request additional fields with `--fields` (`yolo,forge,pr,branch,description`).
 - `recurring` defaults to 4 fields (`id,name,schedule,last_activity`); request additional fields with `--fields` (`runner,project,source,notes,report`).
 - `board` defaults to 3–4 compact fields per column; request explicit fields for cards and warnings with `--fields` (`id,column,owner,title,summary,state,kind,repo,project,filed,activity_at,artifact,pr_url,reason,blocked_by,doing,question,name,what`).
 - `decide` is idempotent for verified no-ops: an already-closed or already-released `skipped:` result from `fm-captain-hold.sh` returns `status: skipped` with exit `0`, while genuine refusals or write failures exit `1`.
 <!-- generated:cli:end -->
+
+- `show` includes the registered project's name and `description` from `data/projects.md` when available, as plain text; unregistered, unassigned, or description-less projects show just the repository name.
+- In the TUI, opened card details and the Projects drawer (`p`) show each registered project's description beside its name as plain text; unregistered, unassigned, or description-less projects show just the name.
 
 ## Non-interference contract
 
@@ -61,6 +64,6 @@ bearings-axi tui [--home PATH] [--fm-root PATH] [--project NAME] [--refresh SECO
 
 ## Output and errors
 
-All non-interactive output is a single TOON document on stdout (or JSON with `board --json`). Bare `--version`, `-v`, and `-V` print the bare version string (e.g. `0.1.1`).
+All non-interactive output is a single TOON document on stdout (or JSON with `board --json`). Bare `--version`, `-v`, and `-V` print the bare version string (e.g. `0.1.2`).
 
 Exit codes: `0` success (including verified idempotent no-ops and bare non-TTY unconfigured home view), `1` Firstmate/snapshot/away-gate/refusal failure, `2` invalid CLI usage (unknown flag, repeated option, missing required value, invalid date, or `tui` without a TTY). Errors emit `error` and `help[]` on stdout, listing valid flags inline on unknown/repeated flag errors.
