@@ -191,17 +191,24 @@ def test_tui_projects_modal_sorted_by_latest_activity_and_count_beside_name(
 
             labels = [str(lbl.render()) for lbl in app.screen.query("#projects-list Label")]
             # Per-status breakdown shown beside project name (zero statuses omitted, no em dashes)
-            assert labels[1].startswith("alpha-service")
-            assert "1 call · 1 underway · 1 next" in labels[1]
-            assert labels[2].startswith("beta-cli")
-            assert "2 call · 1 landed" in labels[2]
-            assert labels[3].startswith("bearings-axi")
-            assert "1 underway" in labels[3]
-            assert labels[4].startswith("local-lab")
-            assert "1 next" in labels[4]
-            assert labels[5].startswith("manual-pr-repo")
-            assert "1 landed" in labels[5]
-            assert labels[6] == "legacy-proj"
+            rows = [lbl.splitlines() for lbl in labels[1:]]
+            expected = [
+                ("alpha-service", "1 call · 1 underway · 1 next", "Core backend service"),
+                ("beta-cli", "2 call · 1 landed", "Utility CLI tool"),
+                ("bearings-axi", "1 underway", "Terminal Kanban TUI for Firstmate"),
+                ("local-lab", "1 next", "Local experiments"),
+                ("manual-pr-repo", "1 landed", "Hand-written PR descriptions"),
+                ("legacy-proj", None, "Plain legacy entry without brackets"),
+            ]
+            assert len(rows) == len(expected)
+            for row, (name, breakdown, description) in zip(rows, expected, strict=True):
+                assert len(row) == 2
+                assert row[0].startswith(name)
+                if breakdown is None:
+                    assert row[0] == name
+                else:
+                    assert breakdown in row[0]
+                assert row[1] == description
             assert all("\u2014" not in lbl for lbl in labels)
 
             await pilot.press("q")
@@ -263,6 +270,69 @@ def test_tui_small_terminal_projects_modal_and_resize_recovery(stub_home: StubHo
             assert_inside(dialog, close)
 
             await pilot.press("q")
+            await pilot.pause(0.1)
+            assert not isinstance(app.screen, ProjectsModal)
+
+    asyncio.run(_run())
+
+
+def test_tui_projects_descriptions_plain_text_truncated_and_narrow_navigation(
+    stub_home: StubHome,
+) -> None:
+    (stub_home.data_dir / "projects.md").write_text(
+        "# Registered Projects\n\n"
+        "- orchard-ui [no-mistakes +yolo] - A fictional dashboard [beta] for tending "
+        "orchard schedules and long-running inventory notes that shorten cleanly "
+        "(added 2026-12-01)\n"
+        "- quiet-cli [local-only]\n",
+        encoding="utf-8",
+    )
+    config = resolve_home(str(stub_home.root))
+
+    async def _run() -> None:
+        app = BearingsApp(config, refresh_seconds=0)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await wait_for_board(app, pilot)
+            await pilot.press("p")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, ProjectsModal)
+            labels = {
+                str(lbl.render()).splitlines()[0].split()[0]: str(lbl.render())
+                for lbl in app.screen.query("#projects-list Label")
+            }
+            orchard = labels["orchard-ui"].splitlines()
+            assert len(orchard) == 2
+            assert "[beta]" in orchard[1]
+            assert len(orchard[1]) <= 72
+            assert orchard[1].endswith("…")
+            assert labels["quiet-cli"] == "quiet-cli"
+
+            await pilot.resize_terminal(60, 24)
+            await pilot.pause(0.1)
+            dialog = app.screen.query_one("#projects-dialog", Vertical)
+            assert dialog.display is True
+            labels = {
+                str(lbl.render()).splitlines()[0].split()[0]: str(lbl.render())
+                for lbl in app.screen.query("#projects-list Label")
+            }
+            orchard = labels["orchard-ui"].splitlines()
+            assert len(orchard) == 2
+            assert all(len(line) <= 45 for line in orchard)
+            assert "[beta]" in orchard[1]
+            assert orchard[1].endswith("…")
+            assert labels["quiet-cli"] == "quiet-cli"
+
+            lv = app.screen.query_one("#projects-list", ListView)
+            await pilot.press("j")
+            await pilot.pause(0.05)
+            assert lv.index == 1
+            await pilot.press("G")
+            await pilot.pause(0.05)
+            assert lv.index == len(app.screen._choices) - 1
+            await pilot.press("g")
+            await pilot.pause(0.05)
+            assert lv.index == 0
+            await pilot.press("escape")
             await pilot.pause(0.1)
             assert not isinstance(app.screen, ProjectsModal)
 

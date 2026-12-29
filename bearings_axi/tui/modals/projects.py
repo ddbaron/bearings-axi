@@ -20,6 +20,14 @@ from ..layout import (
 from .helpers import _guard_check_action, _hide_dialog, _plain_label, _show_dialog
 
 
+def _truncate_line(text: str, max_width: int) -> str:
+    if max_width > 0 and len(text) > max_width:
+        if max_width <= 1:
+            return text[:max_width]
+        return text[: max_width - 1].rstrip() + "…"
+    return text
+
+
 def format_project_row(
     summary: ProjectBoardSummary,
     *,
@@ -27,29 +35,33 @@ def format_project_row(
     name_width: int = 0,
     max_width: int = 72,
 ) -> str:
-    """Format one ProjectsModal row, truncating the status breakdown before the name."""
+    """Format one ProjectsModal row with description on a second truncated line."""
     name_part = f"{summary.project.name} *" if is_current else summary.project.name
-    if max_width > 0 and len(name_part) > max_width:
-        if max_width <= 1:
-            return name_part[:max_width]
-        return name_part[: max_width - 1].rstrip() + "…"
-
     breakdown = summary.breakdown
-    if not breakdown:
-        return name_part
+    description = " ".join(summary.project.description.split())
 
-    aligned_gap = max(3, (name_width - len(name_part)) + 3)
-    if max_width <= 0 or len(name_part) + aligned_gap + len(breakdown) <= max_width:
-        return f"{name_part}{' ' * aligned_gap}{breakdown}"
+    if max_width > 0 and len(name_part) > max_width:
+        line = _truncate_line(name_part, max_width)
+    elif not breakdown:
+        line = name_part
+    else:
+        aligned_gap = max(3, (name_width - len(name_part)) + 3)
+        if max_width <= 0 or len(name_part) + aligned_gap + len(breakdown) <= max_width:
+            line = f"{name_part}{' ' * aligned_gap}{breakdown}"
+        else:
+            min_gap = 2
+            avail = max_width - len(name_part) - min_gap
+            if avail >= len(breakdown):
+                line = f"{name_part}{' ' * min_gap}{breakdown}"
+            elif avail >= 4:
+                truncated = breakdown[: avail - 1].rstrip(" ·") + "…"
+                line = f"{name_part}{' ' * min_gap}{truncated}"
+            else:
+                line = name_part
 
-    min_gap = 2
-    avail = max_width - len(name_part) - min_gap
-    if avail >= len(breakdown):
-        return f"{name_part}{' ' * min_gap}{breakdown}"
-    if avail >= 4:
-        truncated = breakdown[: avail - 1].rstrip(" ·") + "…"
-        return f"{name_part}{' ' * min_gap}{truncated}"
-    return name_part
+    if not description:
+        return line
+    return f"{line}\n{_truncate_line(description, max_width)}"
 
 
 class ProjectsModal(ModalScreen[str | None]):

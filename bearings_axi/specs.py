@@ -172,6 +172,8 @@ COMMAND_SPECS: dict[str, CommandSpec] = {
         summary="Show full task detail in TOON",
         description=(
             f"Display task details via fm-tasks-axi.sh show <id> --full.\n"
+            "Includes the registered project name and description from data/projects.md "
+            "when available.\n"
             f"Body is truncated at {DEFAULT_BODY_TRUNCATE_CHARS} chars unless --full is passed. "
             f"Default timeout is {int(DEFAULT_TIMEOUT_SECONDS)}s."
         ),

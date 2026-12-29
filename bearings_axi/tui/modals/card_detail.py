@@ -30,6 +30,7 @@ from ...firstmate import (
     read_scout_report,
     should_release_on_answer,
 )
+from ...projects import normalize_repo_to_project
 from ..layout import (
     card_detail_min_size,
     format_too_small_message,
@@ -113,6 +114,11 @@ class CardDetailModal(ModalScreen[bool]):
         padding: 1;
         margin: 1 0;
     }
+    #project-description {
+        width: 100%;
+        height: auto;
+        margin-bottom: 1;
+    }
     #card-actions {
         height: auto;
         margin-top: 1;
@@ -175,6 +181,31 @@ class CardDetailModal(ModalScreen[bool]):
             f"Column: {col_label}  |  Owner: {c.owner}  |  Kind: {kind}  |  Project: {proj_label}"
         )
 
+    def _project_entry(self, detail: TaskDetail | None = None) -> ProjectEntry | None:
+        c = self._card
+        proj_name = c.project or (detail.repo if detail and detail.repo else c.repo)
+        if not proj_name:
+            return None
+        entry = self._projects.get(proj_name)
+        if entry is not None:
+            return entry
+        normalized = normalize_repo_to_project(proj_name, tuple(self._projects.values()))
+        if normalized is None:
+            return None
+        return self._projects.get(normalized)
+
+    def _format_project_description(self, detail: TaskDetail | None = None) -> str:
+        entry = self._project_entry(detail)
+        if entry is None:
+            return ""
+        return entry.description.strip()
+
+    def _sync_project_description(self, detail: TaskDetail | None = None) -> None:
+        widget = self.query_one("#project-description", Static)
+        description = self._format_project_description(detail)
+        widget.update(description)
+        widget.display = bool(description)
+
     def _needs_live_detail(self) -> bool:
         return self._card.owner == "(main)" and not self._card.is_warning
 
@@ -197,6 +228,11 @@ class CardDetailModal(ModalScreen[bool]):
             yield Static(self._format_meta(), id="card-meta", markup=False)
             yield Static("", id="card-notice", markup=False)
             with VerticalScroll(id="card-scroll"):
+                yield Static(
+                    self._format_project_description(),
+                    id="project-description",
+                    markup=False,
+                )
                 yield Static(initial_body, id="card-body", markup=False)
             with Horizontal(id="card-actions"):
                 if self._is_decision_card():
@@ -223,6 +259,7 @@ class CardDetailModal(ModalScreen[bool]):
 
     def on_mount(self) -> None:
         self._update_size_guard(self.size.width, self.size.height)
+        self._sync_project_description()
         self._start_live_detail_load()
 
     def on_resize(self, event: events.Resize) -> None:
@@ -432,8 +469,10 @@ class CardDetailModal(ModalScreen[bool]):
                     _format_card_header(self._card.id, detail.title)
                 )
             self.query_one("#card-meta", Static).update(self._format_meta(detail))
+            self._sync_project_description(detail)
             self.query_one("#card-body", Static).update(self._format_live_detail(detail))
         else:
+            self._sync_project_description()
             self.query_one("#card-body", Static).update(self._render_snapshot_fallback())
 
         if self._is_decision_card():

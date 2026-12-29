@@ -43,7 +43,7 @@ from .firstmate import (
 )
 from .output import write_document
 from .paths import executable_path
-from .projects import load_projects
+from .projects import load_projects, normalize_repo_to_project
 from .recurring import load_recurring_jobs
 from .setup import run_setup
 from .specs import (
@@ -242,25 +242,37 @@ def cmd_show(cmd: ParsedCommand) -> int:
         body = body[:DEFAULT_BODY_TRUNCATE_CHARS] + "…"
         body_truncated = True
 
+    projects = load_projects(config.data_dir)
+    project_name = normalize_repo_to_project(detail.repo, projects)
+    project_entry = next((p for p in projects if p.name == project_name), None)
+    project_description = project_entry.description.strip() if project_entry is not None else ""
+
     doc: dict[str, object] = {
         "id": detail.id,
         "title": detail.title,
         "state": detail.state,
         "kind": detail.kind or "-",
         "repo": detail.repo or "-",
-        "priority": detail.priority or "-",
-        "held": detail.held,
-        "hold_kind": detail.hold_kind or "-",
-        "hold_until": detail.hold_until or "-",
-        "hold_reason": detail.hold_reason or "-",
-        "blocked": detail.blocked,
-        "blocked_by": detail.blocked_by or "-",
-        "created": detail.created or "-",
-        "closed": detail.closed or "-",
-        "deps": list(detail.deps),
-        "links": list(detail.links),
-        "body": body,
     }
+    if project_description:
+        doc["project"] = project_entry.name
+        doc["description"] = project_description
+    doc.update(
+        {
+            "priority": detail.priority or "-",
+            "held": detail.held,
+            "hold_kind": detail.hold_kind or "-",
+            "hold_until": detail.hold_until or "-",
+            "hold_reason": detail.hold_reason or "-",
+            "blocked": detail.blocked,
+            "blocked_by": detail.blocked_by or "-",
+            "created": detail.created or "-",
+            "closed": detail.closed or "-",
+            "deps": list(detail.deps),
+            "links": list(detail.links),
+            "body": body,
+        }
+    )
     if body_truncated:
         scope = scope_flag_suffix(home_opt, fm_root_opt)
         doc["body_truncated"] = True
